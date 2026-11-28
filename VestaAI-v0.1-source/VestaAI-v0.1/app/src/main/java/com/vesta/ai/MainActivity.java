@@ -151,7 +151,7 @@ public class MainActivity extends Activity {
         section(body,"ТЕЛЕМЕТРИЯ","Реальные замеры · текущий сеанс");
         LinearLayout graphs=card(body);label(graphs,"Обороты · об/мин",16,Color.WHITE);graphs.addView(new Trace(false),new LinearLayout.LayoutParams(-1,dp(145)));
         label(graphs,"Охлаждающая жидкость · °C",16,Color.WHITE);graphs.addView(new Trace(true),new LinearLayout.LayoutParams(-1,dp(145)));
-        label(body,"Скорость, напряжение и топливные коррекции пока не считываются.",13,MUTED);
+        label(body,"Скорость отображается на главном экране при поддержке PID 010D. Напряжение и коррекции пока не считываются.",13,MUTED);
         history = button(body,"История измерений",false);
         history.setOnClickListener(v -> showHistory());
         export = button(body,"Поделиться CSV (до 300 измерений)",false);
@@ -224,7 +224,7 @@ public class MainActivity extends Activity {
         LinearLayout root=new LinearLayout(this);root.setOrientation(LinearLayout.VERTICAL);root.setBackgroundColor(BG);
         LinearLayout head=row(root);head.setGravity(Gravity.CENTER_VERTICAL);head.setPadding(dp(16),dp(10),dp(12),dp(4));
         LinearLayout brand=new LinearLayout(this);brand.setOrientation(LinearLayout.VERTICAL);head.addView(brand,new LinearLayout.LayoutParams(0,-2,1));
-        TextView logo=label(brand,"V  Vesta AI",27,Color.WHITE);logo.setTypeface(null,android.graphics.Typeface.BOLD);pageTitle=label(brand,"LADA Vesta SW · 1.5.0",12,MUTED);
+        TextView logo=label(brand,"V  Vesta AI",27,Color.WHITE);logo.setTypeface(null,android.graphics.Typeface.BOLD);pageTitle=label(brand,"LADA Vesta SW · 1.6.0",12,MUTED);
         TextView gear=new TextView(this);gear.setText("⚙");gear.setTextColor(ACCENT);gear.setTextSize(27);gear.setGravity(Gravity.CENTER);gear.setContentDescription("Настройки");gear.setBackground(surface(PANEL,BG,0xff345267,16));head.addView(gear,new LinearLayout.LayoutParams(dp(52),dp(52)));gear.setOnClickListener(v->showPage(5));
         LinearLayout chips=row(root);chips.setPadding(dp(12),0,dp(12),dp(5));cloudChip=chip(chips,"GigaChat · офлайн",()->showPage(5));elmChip=chip(chips,"ELM327 · нет связи",()->showPage(5));
         alertBanner=label(root,"",14,0xffffc784);alertBanner.setPadding(dp(14),dp(4),dp(14),dp(4));alertBanner.setVisibility(View.GONE);
@@ -235,12 +235,37 @@ public class MainActivity extends Activity {
         setContentView(root);
     }
     private TextView chip(LinearLayout r,String title,Runnable action){TextView t=new TextView(this);t.setText(title);t.setTextColor(MUTED);t.setTextSize(12);t.setGravity(Gravity.CENTER);t.setPadding(dp(4),dp(4),dp(4),dp(4));t.setBackground(surface(PANEL,BG,0xff345267,18));r.addView(t,weighted(dp(48)));t.setOnClickListener(v->action.run());t.setFocusable(true);return t;}
-    private void showPage(int index){currentPage=index;String[] titles={"LADA Vesta SW · 1.5.0","Голосовой помощник","Диагностика","Телеметрия","Обслуживание","Настройки · 1.5.0"};pageTitle.setText(titles[index]);for(int i=0;i<screens.length;i++)screens[i].setVisibility(i==index?View.VISIBLE:View.GONE);for(int i=0;i<tabs.length;i++){tabs[i].setTextColor(i==index?ACCENT:MUTED);tabs[i].setCompoundDrawableTintList(android.content.res.ColorStateList.valueOf(i==index?ACCENT:MUTED));tabs[i].setBackground(i==index?surface(0xff254857,0xff193141,0xff427d8a,14):null);tabs[i].setSelected(i==index);}if(index==4)refreshService();}
+    private void showPage(int index){currentPage=index;String[] titles={"LADA Vesta SW · 1.6.0","Голосовой помощник","Диагностика","Телеметрия","Обслуживание","Настройки · 1.6.0"};pageTitle.setText(titles[index]);for(int i=0;i<screens.length;i++)screens[i].setVisibility(i==index?View.VISIBLE:View.GONE);for(int i=0;i<tabs.length;i++){tabs[i].setTextColor(i==index?ACCENT:MUTED);tabs[i].setCompoundDrawableTintList(android.content.res.ColorStateList.valueOf(i==index?ACCENT:MUTED));tabs[i].setBackground(i==index?surface(0xff254857,0xff193141,0xff427d8a,14):null);tabs[i].setSelected(i==index);}if(index==4)refreshService();}
     @Override public void onBackPressed(){if(currentPage!=0)showPage(0);else super.onBackPressed();}
-    private void hero(LinearLayout p){android.widget.ImageView image=new android.widget.ImageView(this);image.setImageResource(R.drawable.cockpit_car);image.setScaleType(android.widget.ImageView.ScaleType.CENTER_CROP);image.setContentDescription("Иллюстрация LADA Vesta SW");image.setBackground(surface(PANEL,BG,0xff345267,20));image.setClipToOutline(true);p.addView(image,new LinearLayout.LayoutParams(-1,dp(144)));spacer(p,8);}
+    private RoadScene roadScene;
+    private volatile Double roadSpeed;
+    private volatile long roadSpeedAt;
+    private Double freshSpeed(){long age=android.os.SystemClock.elapsedRealtime()-roadSpeedAt;return live()&&roadSpeedAt>0&&age>=0&&age<6000?roadSpeed:null;}
+    private void hero(LinearLayout p){
+        LinearLayout scene=card(p); RoadScene picture=new RoadScene(); roadScene=picture; scene.addView(picture,new LinearLayout.LayoutParams(-1,dp(144)));
+        label(scene,"Фары и двери: данные BCM пока недоступны",12,MUTED);
+        spacer(p,8);
+    }
+    private final class RoadScene extends View {
+        final android.graphics.Bitmap still=android.graphics.BitmapFactory.decodeResource(getResources(),R.drawable.cockpit_car), car=android.graphics.BitmapFactory.decodeResource(getResources(),R.drawable.cockpit_car_layer), landscape=android.graphics.BitmapFactory.decodeResource(getResources(),R.drawable.karelia_panorama);
+        final android.graphics.Paint paint=new android.graphics.Paint(3); float offset=0; long previous=0;
+        RoadScene(){super(MainActivity.this);setContentDescription("Иллюстрация Весты; движение по данным скорости");setBackground(surface(PANEL,BG,0xff345267,20));setClipToOutline(true);}
+        @Override protected void onDraw(android.graphics.Canvas c){super.onDraw(c);float w=getWidth(),h=getHeight();if(w<=0||h<=0)return;
+            Double speed=freshSpeed();boolean moving=speed!=null&&speed>0;long now=android.os.SystemClock.elapsedRealtime();float dt=previous==0?0:Math.min(0.1f,(now-previous)/1000f);previous=now;
+            if(moving){float tile=Math.max(w,h*landscape.getWidth()/landscape.getHeight());offset=(offset+(float)Math.min(180,12+speed*1.3)*getResources().getDisplayMetrics().density*dt)%tile;
+                c.drawBitmap(landscape,null,new android.graphics.RectF(-offset,0,tile-offset,h),paint);c.drawBitmap(landscape,null,new android.graphics.RectF(tile-offset,0,2*tile-offset,h),paint);
+                c.drawBitmap(car,null,new android.graphics.RectF(0,0,w,h),paint);
+            }else{offset=0;c.drawBitmap(still,null,new android.graphics.RectF(0,0,w,h),paint);}
+            String state=moving?String.format(java.util.Locale.US,"%.0f км/ч · движение",speed):speed!=null?"0 км/ч · стоянка":live()&&lastRpmValue!=null&&lastRpmValue>0?"Двигатель работает · скорость неизвестна":"Скорость: нет данных";
+            paint.setColor(0xcc09131e);c.drawRoundRect(dp(7),h-dp(32),w-dp(7),h-dp(5),dp(9),dp(9),paint);paint.setColor(Color.WHITE);paint.setTextSize(dp(12));c.drawText(state,dp(14),h-dp(14),paint);
+            if(foreground&&currentPage==0)postInvalidateDelayed(moving?33:500);
+        }
+        @Override protected void onVisibilityChanged(View v,int visibility){super.onVisibilityChanged(v,visibility);if(visibility==View.VISIBLE)invalidate();}
+    }
+
     private void refreshService(){if(servicePreview==null)return;storageWorker.execute(()->{try{String result=database.recentService(5);runOnUiThread(()->{if(!isDestroyed())servicePreview.setText(result);});}catch(Exception ex){runOnUiThread(()->servicePreview.setText("Журнал недоступен"));}});}
     private boolean live(){long now=System.currentTimeMillis();return running&&link!=null&&lastFactAt>0&&now>=lastFactAt&&now-lastFactAt<=MAX_VOICE_FACT_AGE_MS;}
-    private final Runnable dashboardTick=new Runnable(){public void run(){if(isDestroyed()||isFinishing())return;boolean fresh=live();String cs=gigaStatus.getText().toString();boolean online=giga!=null&&!giga.exhausted()&&!cs.contains("не выполнен")&&!cs.contains("Ошибка");cloudChip.setText(online?"● GigaChat · готов":"○ GigaChat · настройки");cloudChip.setTextColor(online?0xff8ceac6:MUTED);elmChip.setText(fresh?"● ELM327 · данные":running?"○ ELM327 · ожидание":"○ ELM327 · офлайн");elmChip.setTextColor(fresh?0xff8ceac6:MUTED);if(hotWarned&&alerts){alertBanner.setText(fresh?"Высокая температура ОЖ · проверь двигатель":"Предыдущее предупреждение ОЖ · нет актуальных данных");alertBanner.setVisibility(View.VISIBLE);}else alertBanner.setVisibility(View.GONE);if(fresh&&lastFactAt!=plottedAt){plottedAt=lastFactAt;rpmSamples.add(lastRpmValue);tempSamples.add(lastTempValue);if(rpmSamples.size()>60){rpmSamples.remove(0);tempSamples.remove(0);}}else if(!fresh&&!rpmSamples.isEmpty()&&(rpmSamples.get(rpmSamples.size()-1)!=null||tempSamples.get(tempSamples.size()-1)!=null)){rpmSamples.add(null);tempSamples.add(null);if(rpmSamples.size()>60){rpmSamples.remove(0);tempSamples.remove(0);}}canSummary.setText(scanReport.isEmpty()?"CAN: отчёт ещё не получен":"CAN: отчёт доступен · адреса не идентифицированы");for(View v:plots)v.invalidate();handler.postDelayed(this,1000);}};
+    private final Runnable dashboardTick=new Runnable(){public void run(){if(isDestroyed()||isFinishing())return;boolean fresh=live();String cs=gigaStatus.getText().toString();boolean online=giga!=null&&!giga.exhausted()&&!cs.contains("не выполнен")&&!cs.contains("Ошибка");cloudChip.setText(online?"● GigaChat · готов":"○ GigaChat · настройки");cloudChip.setTextColor(online?0xff8ceac6:MUTED);elmChip.setText(fresh?"● ELM327 · данные":running?"○ ELM327 · ожидание":"○ ELM327 · офлайн");elmChip.setTextColor(fresh?0xff8ceac6:MUTED);if(hotWarned&&alerts){alertBanner.setText(fresh?"Высокая температура ОЖ · проверь двигатель":"Предыдущее предупреждение ОЖ · нет актуальных данных");alertBanner.setVisibility(View.VISIBLE);}else alertBanner.setVisibility(View.GONE);if(fresh&&lastFactAt!=plottedAt){plottedAt=lastFactAt;rpmSamples.add(lastRpmValue);tempSamples.add(lastTempValue);if(rpmSamples.size()>60){rpmSamples.remove(0);tempSamples.remove(0);}}else if(!fresh&&!rpmSamples.isEmpty()&&(rpmSamples.get(rpmSamples.size()-1)!=null||tempSamples.get(tempSamples.size()-1)!=null)){rpmSamples.add(null);tempSamples.add(null);if(rpmSamples.size()>60){rpmSamples.remove(0);tempSamples.remove(0);}}canSummary.setText(scanReport.isEmpty()?"CAN: отчёт ещё не получен":"CAN: отчёт доступен · адреса не идентифицированы");for(View v:plots)v.invalidate();if(roadScene!=null&&currentPage==0)roadScene.invalidate();handler.postDelayed(this,1000);}};
     private class Orb extends View{
         final android.graphics.Paint p=new android.graphics.Paint(3);
         Orb(){super(MainActivity.this);plots.add(this);setImportantForAccessibility(View.IMPORTANT_FOR_ACCESSIBILITY_NO);}
@@ -284,7 +309,7 @@ public class MainActivity extends Activity {
         new AlertDialog.Builder(this).setTitle("Выберите свой ELM327").setItems(names,(dlg,which)->startConnection(devs.get(which))).setNegativeButton("Отмена",null).show();
     }
     private void updateStatus(String value,int color) { runOnUiThread(()->status.setTextColor(color)); runOnUiThread(()->status.setText(value)); }
-    private void clearValues() { runOnUiThread(()->{hotCount=0;lastHotSample=0;}); lastRpmValue=null;lastTempValue=null;lastFactAt=0L; runOnUiThread(()->{rpm.setText("— об/мин");coolant.setText("— °C");lastUpdate.setText("Последний замер: нет текущих данных");}); }
+    private void clearValues() { roadSpeed=null;roadSpeedAt=0; runOnUiThread(()->{hotCount=0;lastHotSample=0;}); lastRpmValue=null;lastTempValue=null;lastFactAt=0L; runOnUiThread(()->{rpm.setText("— об/мин");coolant.setText("— °C");lastUpdate.setText("Последний замер: нет текущих данных");}); }
     private void startConnection(BluetoothDevice device) {
         stopConnection();
         final int token = generation.incrementAndGet();
@@ -316,6 +341,7 @@ public class MainActivity extends Activity {
                 updateStatus("● ЭБУ: проверяем ответ",0xffffb86b);
                 runOnUiThread(() -> { if(isCurrent(token)) readCodes.setEnabled(true); });
                 int misses=0;
+                boolean speedAvailable=true;
                 long lastSavedAt=0L;
                 while (isCurrent(token)) {
                     if (scanRequested.getAndSet(false)) {
@@ -330,6 +356,10 @@ public class MainActivity extends Activity {
                     Double r=ElmProtocol.parse(rr,0x0C);
                     String tt=c.command("0105",3500);
                     Double t=ElmProtocol.parse(tt,0x05);
+                    if (isCurrent(token) && speedAvailable) {
+                        String sr=c.command("010D",3500);
+                        if(isCurrent(token)){roadSpeed=RoadState.parseSpeed(sr);roadSpeedAt=android.os.SystemClock.elapsedRealtime();if(sr.contains("NO DATA")||sr.trim().equals("?"))speedAvailable=false;}
+                    }
                     if (r==null && t==null) {
                         misses++;
                         clearValues();
@@ -894,7 +924,7 @@ public class MainActivity extends Activity {
     private final Runnable wakeTask=()->listenWake();
     private void scheduleWake(long delay){handler.removeCallbacks(wakeTask);if(wakeEnabled&&foreground)handler.postDelayed(wakeTask,delay);}
     private void listenWake(){if(!wakeEnabled||!foreground||isFinishing()||isDestroyed())return;if(aiBusy||(tts!=null&&tts.isSpeaking())){scheduleWake(1500);return;}if(wake!=null)return;try{final android.speech.SpeechRecognizer rec=android.speech.SpeechRecognizer.createSpeechRecognizer(this);wake=rec;rec.setRecognitionListener(new android.speech.RecognitionListener(){public void onReadyForSpeech(Bundle b){}public void onBeginningOfSpeech(){}public void onRmsChanged(float f){}public void onBufferReceived(byte[] b){}public void onEndOfSpeech(){}public void onPartialResults(Bundle b){}public void onEvent(int i,Bundle b){}public void onError(int i){if(wake!=rec)return;stopWake();if(i==9||i==5){disableWake();voiceStatus.setText("Голосовой режим остановлен: "+i);}else scheduleWake(2500);}public void onResults(Bundle b){if(wake!=rec)return;ArrayList<String> a=b.getStringArrayList(android.speech.SpeechRecognizer.RESULTS_RECOGNITION);stopWake();if(a!=null&&!a.isEmpty()){String q=a.get(0).trim();if(q.toLowerCase(Locale.ROOT).matches("^веста[ ,.!?].+")){askCloud(q.substring(5).replaceFirst("^[ ,.!?]+",""));scheduleWake(2000);return;}}scheduleWake(1200);}});Intent i=new Intent(RecognizerIntent.ACTION_RECOGNIZE_SPEECH);i.putExtra(RecognizerIntent.EXTRA_LANGUAGE_MODEL,RecognizerIntent.LANGUAGE_MODEL_FREE_FORM);i.putExtra(RecognizerIntent.EXTRA_LANGUAGE,"ru-RU");rec.startListening(i);}catch(Exception e){disableWake();voiceStatus.setText("Голосовой режим недоступен");}}
-    @Override protected void onResume(){super.onResume();foreground=true;handler.removeCallbacks(dashboardTick);handler.post(dashboardTick);}
+    @Override protected void onResume(){super.onResume();foreground=true;getWindow().getDecorView().invalidate();handler.removeCallbacks(dashboardTick);handler.post(dashboardTick);}
     @Override protected void onPause(){foreground=false;handler.removeCallbacks(dashboardTick);disableWake();super.onPause();}
     @Override protected void onDestroy() { stopWake();handler.removeCallbacksAndMessages(null);stopConnection(); if(tts!=null){tts.stop();tts.shutdown();} worker.shutdownNow(); storageWorker.shutdown(); aiWorker.shutdownNow(); super.onDestroy(); }
 }

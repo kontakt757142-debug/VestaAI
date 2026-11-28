@@ -1,0 +1,1 @@
+import com.vesta.ai.RoadState; public class RoadStateTest {public static void main(String[] args){assert RoadState.parseSpeed("410D00")==0;assert RoadState.parseSpeed("41 0D 32")==50;assert RoadState.parseSpeed("NO DATA")==null;assert RoadState.parseSpeed("410D01\r410D02")==null;assert RoadState.parseSpeed("410C1234")==null;System.out.println("RoadState: 5 OK");}}

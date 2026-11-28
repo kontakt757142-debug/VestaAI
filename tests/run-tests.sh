@@ -9,3 +9,6 @@ java -ea -cp "$out" com.vesta.ai.MemoryArchiveTest
 javac -d "$out" "$p/CanBlockScan.java" tests/CanBlockScanTest.java
 java -ea -cp "$out" com.vesta.ai.CanBlockScanTest
 node tests/test_gateway.mjs
+
+javac -d "$out" "$p/RoadState.java" tests/RoadStateTest.java
+java -ea -cp "$out" RoadStateTest

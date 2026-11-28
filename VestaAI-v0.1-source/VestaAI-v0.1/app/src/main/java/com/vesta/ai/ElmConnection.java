@@ -43,7 +43,7 @@ public final class ElmConnection {
     public synchronized String command(String cmd, long timeoutMs) throws Exception {
         if (closed || socket == null || !socket.isConnected() || input == null || output == null) throw new java.io.IOException("Нет соединения");
         // Never take untrusted text/AI output as a diagnostic command.
-        if (!(cmd.equals("ATZ") || cmd.equals("ATE0") || cmd.equals("ATL0") || cmd.equals("ATS0") || cmd.equals("ATH0") || cmd.equals("ATSP0") || cmd.equals("010C") || cmd.equals("0105") || cmd.equals("03") || CanBlockScan.allowed(cmd)))
+        if (!(cmd.equals("ATZ") || cmd.equals("ATE0") || cmd.equals("ATL0") || cmd.equals("ATS0") || cmd.equals("ATH0") || cmd.equals("ATSP0") || cmd.equals("010C") || cmd.equals("0105") || cmd.equals("010D") || cmd.equals("03") || CanBlockScan.allowed(cmd)))
             throw new IllegalArgumentException("Команда не разрешена");
         emit("Запрос: "+cmd);
         while (input.available() > 0) input.read();
