@@ -41,30 +41,39 @@ jobs:
         run: |
           curl --fail --silent --show-error --location https://repo.maven.apache.org/maven2/org/json/json/20240303/json-20240303.jar -o /tmp/vesta-json.jar
           bash tests/run-gigachat-tests.sh /tmp/vesta-json.jar
-      - name: Prepare bundled GigaChat root CA
+      - name: Prepare verified GigaChat CA chain
         shell: bash
         run: |
           set -euo pipefail
           RAW=VestaAI-v0.1-source/VestaAI-v0.1/app/src/main/res/raw
           mkdir -p "$RAW"
-          CERT="$RAW/gigachat_root_ca.crt"
-          if [[ ! -s "$CERT" ]]; then
-            curl --fail --silent --show-error --location --proto '=https' --proto-redir '=https' --connect-timeout 15 --max-time 60 --retry 2 https://gu-st.ru/content/lending/russian_trusted_root_ca_pem.crt -o "$CERT"
-          fi
-          openssl x509 -in "$CERT" -noout -subject -issuer -dates -fingerprint -sha256
-          openssl x509 -in "$CERT" -noout -checkend 0
-          openssl x509 -in "$CERT" -noout -subject -nameopt RFC2253 | grep -F 'CN=Russian Trusted Root CA'
-          openssl x509 -in "$CERT" -noout -ext basicConstraints | grep -F 'CA:TRUE'
-          openssl verify -check_ss_sig -CAfile "$CERT" "$CERT"
-          # Normalize to a single DER certificate for Android resources.
-          openssl x509 -in "$CERT" -outform DER -out "$RAW/gigachat_root_ca.der.tmp"
-          rm "$CERT"
-          mv "$RAW/gigachat_root_ca.der.tmp" "$RAW/gigachat_root_ca.crt"
+          ROOT=$(mktemp); SUB=$(mktemp)
+          trap 'rm -f "$ROOT" "$SUB"' EXIT
+          curl --fail --silent --show-error --location --proto '=https' --proto-redir '=https' --connect-timeout 15 --max-time 60 --retry 2 https://gu-st.ru/content/lending/russian_trusted_root_ca_pem.crt -o "$ROOT"
+          curl --fail --silent --show-error --location --proto '=https' --proto-redir '=https' --connect-timeout 15 --max-time 60 --retry 2 https://gu-st.ru/content/lending/russian_trusted_sub_ca_pem.crt -o "$SUB"
+          for CERT in "$ROOT" "$SUB"; do
+            openssl x509 -in "$CERT" -noout -subject -issuer -dates -fingerprint -sha256
+            openssl x509 -in "$CERT" -noout -checkend 0
+            openssl x509 -in "$CERT" -noout -ext basicConstraints | grep -F 'CA:TRUE'
+          done
+          openssl x509 -in "$ROOT" -noout -subject -nameopt RFC2253 | grep -F 'CN=Russian Trusted Root CA'
+          openssl x509 -in "$SUB" -noout -subject -nameopt RFC2253 | grep -F 'CN=Russian Trusted Sub CA'
+          openssl verify -check_ss_sig -CAfile "$ROOT" "$ROOT"
+          openssl verify -CAfile "$ROOT" "$SUB"
+          openssl x509 -in "$ROOT" -outform PEM -out "$RAW/gigachat_root_ca.crt"
+          openssl x509 -in "$SUB" -outform PEM -out "$RAW/gigachat_sub_ca.crt"
+          cat /etc/ssl/certs/ca-certificates.crt "$RAW/gigachat_root_ca.crt" "$RAW/gigachat_sub_ca.crt" > /tmp/vesta-ca.pem
+          # No credentials: HTTP response of any status proves TLS succeeded on this runner.
+          for URL in https://ngw.devices.sberbank.ru:9443/api/v2/oauth https://api.giga.chat/v1/chat/completions; do
+            if ! curl --silent --show-error --output /dev/null --write-out 'HTTP %{http_code}\n' --cacert /tmp/vesta-ca.pem --connect-timeout 10 --max-time 20 "$URL"; then
+              echo "::warning::Runner TLS probe failed for $URL; phone network may differ."
+            fi
+          done
       - name: Build debug APK
         run: gradle --no-daemon -p VestaAI-v0.1-source/VestaAI-v0.1 :app:assembleDebug
       - name: Upload APK
         uses: actions/upload-artifact@v4
         with:
-          name: VestaAI-v1.2.2-debug-apk
+          name: VestaAI-v1.2.3-debug-apk
           path: VestaAI-v0.1-source/VestaAI-v0.1/app/build/outputs/apk/debug/app-debug.apk
           if-no-files-found: error
