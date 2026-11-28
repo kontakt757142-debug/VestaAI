@@ -184,6 +184,7 @@ public class MainActivity extends Activity {
         voiceEngineStatus=label(voiceCard,"Подготовка синтеза…",13,MUTED);
         button(voiceCard,"Настроить голос",false).setOnClickListener(v->showVoiceSettings());
         button(voiceCard,"Прослушать голос",true).setOnClickListener(v->testVoice());
+        button(voiceCard,"Переподключить голос",false).setOnClickListener(v->initializeVoice());
         voiceLoopButton=button(body,"Голосовая активация (экран открыт): выключена",false);
         voiceLoopButton.setOnClickListener(v->toggleWake());
         android.widget.CheckBox warning=new android.widget.CheckBox(this);warning.setText("Голосовое предупреждение: высокая температура ОЖ");body.addView(warning);warning.setOnCheckedChangeListener((b1,on)->alerts=on);
@@ -224,7 +225,7 @@ public class MainActivity extends Activity {
         LinearLayout root=new LinearLayout(this);root.setOrientation(LinearLayout.VERTICAL);root.setBackgroundColor(BG);
         LinearLayout head=row(root);head.setGravity(Gravity.CENTER_VERTICAL);head.setPadding(dp(16),dp(10),dp(12),dp(4));
         LinearLayout brand=new LinearLayout(this);brand.setOrientation(LinearLayout.VERTICAL);head.addView(brand,new LinearLayout.LayoutParams(0,-2,1));
-        TextView logo=label(brand,"V  Vesta AI",27,Color.WHITE);logo.setTypeface(null,android.graphics.Typeface.BOLD);pageTitle=label(brand,"LADA Vesta SW · 1.6.0",12,MUTED);
+        TextView logo=label(brand,"V  Vesta AI",27,Color.WHITE);logo.setTypeface(null,android.graphics.Typeface.BOLD);pageTitle=label(brand,"LADA Vesta SW · 1.6.1",12,MUTED);
         TextView gear=new TextView(this);gear.setText("⚙");gear.setTextColor(ACCENT);gear.setTextSize(27);gear.setGravity(Gravity.CENTER);gear.setContentDescription("Настройки");gear.setBackground(surface(PANEL,BG,0xff345267,16));head.addView(gear,new LinearLayout.LayoutParams(dp(52),dp(52)));gear.setOnClickListener(v->showPage(5));
         LinearLayout chips=row(root);chips.setPadding(dp(12),0,dp(12),dp(5));cloudChip=chip(chips,"GigaChat · офлайн",()->showPage(5));elmChip=chip(chips,"ELM327 · нет связи",()->showPage(5));
         alertBanner=label(root,"",14,0xffffc784);alertBanner.setPadding(dp(14),dp(4),dp(14),dp(4));alertBanner.setVisibility(View.GONE);
@@ -235,7 +236,7 @@ public class MainActivity extends Activity {
         setContentView(root);
     }
     private TextView chip(LinearLayout r,String title,Runnable action){TextView t=new TextView(this);t.setText(title);t.setTextColor(MUTED);t.setTextSize(12);t.setGravity(Gravity.CENTER);t.setPadding(dp(4),dp(4),dp(4),dp(4));t.setBackground(surface(PANEL,BG,0xff345267,18));r.addView(t,weighted(dp(48)));t.setOnClickListener(v->action.run());t.setFocusable(true);return t;}
-    private void showPage(int index){currentPage=index;String[] titles={"LADA Vesta SW · 1.6.0","Голосовой помощник","Диагностика","Телеметрия","Обслуживание","Настройки · 1.6.0"};pageTitle.setText(titles[index]);for(int i=0;i<screens.length;i++)screens[i].setVisibility(i==index?View.VISIBLE:View.GONE);for(int i=0;i<tabs.length;i++){tabs[i].setTextColor(i==index?ACCENT:MUTED);tabs[i].setCompoundDrawableTintList(android.content.res.ColorStateList.valueOf(i==index?ACCENT:MUTED));tabs[i].setBackground(i==index?surface(0xff254857,0xff193141,0xff427d8a,14):null);tabs[i].setSelected(i==index);}if(index==4)refreshService();}
+    private void showPage(int index){currentPage=index;String[] titles={"LADA Vesta SW · 1.6.1","Голосовой помощник","Диагностика","Телеметрия","Обслуживание","Настройки · 1.6.1"};pageTitle.setText(titles[index]);for(int i=0;i<screens.length;i++)screens[i].setVisibility(i==index?View.VISIBLE:View.GONE);for(int i=0;i<tabs.length;i++){tabs[i].setTextColor(i==index?ACCENT:MUTED);tabs[i].setCompoundDrawableTintList(android.content.res.ColorStateList.valueOf(i==index?ACCENT:MUTED));tabs[i].setBackground(i==index?surface(0xff254857,0xff193141,0xff427d8a,14):null);tabs[i].setSelected(i==index);}if(index==4)refreshService();}
     @Override public void onBackPressed(){if(currentPage!=0)showPage(0);else super.onBackPressed();}
     private RoadScene roadScene;
     private volatile Double roadSpeed;
@@ -252,13 +253,18 @@ public class MainActivity extends Activity {
         RoadScene(){super(MainActivity.this);setContentDescription("Иллюстрация Весты; движение по данным скорости");setBackground(surface(PANEL,BG,0xff345267,20));setClipToOutline(true);}
         @Override protected void onDraw(android.graphics.Canvas c){super.onDraw(c);float w=getWidth(),h=getHeight();if(w<=0||h<=0)return;
             Double speed=freshSpeed();boolean moving=speed!=null&&speed>0;long now=android.os.SystemClock.elapsedRealtime();float dt=previous==0?0:Math.min(0.1f,(now-previous)/1000f);previous=now;
-            if(moving){float tile=Math.max(w,h*landscape.getWidth()/landscape.getHeight());offset=(offset+(float)Math.min(180,12+speed*1.3)*getResources().getDisplayMetrics().density*dt)%tile;
-                c.drawBitmap(landscape,null,new android.graphics.RectF(-offset,0,tile-offset,h),paint);c.drawBitmap(landscape,null,new android.graphics.RectF(tile-offset,0,2*tile-offset,h),paint);
-                c.drawBitmap(car,null,new android.graphics.RectF(0,0,w,h),paint);
-            }else{offset=0;c.drawBitmap(still,null,new android.graphics.RectF(0,0,w,h),paint);}
+            if(moving){float tile=h*landscape.getWidth()/landscape.getHeight();offset=(offset+(float)Math.min(180,12+speed*1.3)*getResources().getDisplayMetrics().density*dt)%tile;
+                for(float x=-offset;x<w;x+=tile)c.drawBitmap(landscape,null,new android.graphics.RectF(x,0,x+tile,h),paint);
+                drawCover(c,car,w,h);
+            }else{offset=0;drawCover(c,still,w,h);}
             String state=moving?String.format(java.util.Locale.US,"%.0f км/ч · движение",speed):speed!=null?"0 км/ч · стоянка":live()&&lastRpmValue!=null&&lastRpmValue>0?"Двигатель работает · скорость неизвестна":"Скорость: нет данных";
             paint.setColor(0xcc09131e);c.drawRoundRect(dp(7),h-dp(32),w-dp(7),h-dp(5),dp(9),dp(9),paint);paint.setColor(Color.WHITE);paint.setTextSize(dp(12));c.drawText(state,dp(14),h-dp(14),paint);
             if(foreground&&currentPage==0)postInvalidateDelayed(moving?33:500);
+        }
+        private void drawCover(android.graphics.Canvas c,android.graphics.Bitmap b,float w,float h){
+            float scale=Math.max(w/b.getWidth(),h/b.getHeight());
+            float bw=b.getWidth()*scale,bh=b.getHeight()*scale;
+            c.drawBitmap(b,null,new android.graphics.RectF((w-bw)/2,(h-bh)/2,(w+bw)/2,(h+bh)/2),paint);
         }
         @Override protected void onVisibilityChanged(View v,int visibility){super.onVisibilityChanged(v,visibility);if(visibility==View.VISIBLE)invalidate();}
     }
@@ -576,7 +582,7 @@ public class MainActivity extends Activity {
                     public void onStart(String id){handler.post(()->{if(attempt==voiceGeneration)stopWake();});}
                     public void onDone(String id){handler.post(()->{if(attempt==voiceGeneration){if("vesta-voice-test".equals(id))voiceInfo("Тест озвучки завершён · "+activeVoice());scheduleWake(1000);}});}
                     public void onError(String id){onError(id,TextToSpeech.ERROR);}
-                    public void onError(String id,int code){handler.post(()->{if(attempt==voiceGeneration){voiceInfo("Ошибка синтеза: "+code+" · "+activeVoice());scheduleWake(1500);}});}
+                    public void onError(String id,int code){handler.post(()->{if(attempt==voiceGeneration){voiceInfo("Ошибка синтеза: "+code+" · "+activeVoice());voiceStatus.setText("Ошибка озвучки: "+code+". Настройки → Голос Весты");scheduleWake(1500);}});}
                 });
                 ttsReady=true;voiceInfo("Голос готов · "+activeVoice());
             }catch(Exception e){voiceInfo("Ошибка настройки голоса: "+e.getClass().getSimpleName());}
@@ -654,8 +660,8 @@ public class MainActivity extends Activity {
         if(chatLog!=null){LinearLayout pair=card(chatLog);label(pair,"ВЫ",11,ACCENT);label(pair,DialogueMemory.redact(q),15,Color.WHITE);spacer(pair,8);label(pair,"ВЕСТА · "+mode,11,ACCENT);label(pair,DialogueMemory.redact(answer),15,Color.WHITE);while(chatLog.getChildCount()>9)chatLog.removeViewAt(1);homeConversation.setText("Последний разговор\n"+DialogueMemory.redact(q));}
         voiceStatus.setText("Ответ получен · " + mode);
         if(currentPage==1) screens[1].post(()->screens[1].smoothScrollTo(0,chatLog.getTop()));
-        if(ttsReady && tts!=null) tts.speak(answer,TextToSpeech.QUEUE_FLUSH,null,"vesta-answer");
-        else scheduleWake(1200);
+        if(ttsReady && tts!=null) { if(tts.speak(answer,TextToSpeech.QUEUE_FLUSH,null,"vesta-answer")!=TextToSpeech.SUCCESS) voiceStatus.setText("Ответ получен · ошибка запуска озвучки. Проверь Голос Весты в настройках."); }
+        else {voiceStatus.setText("Ответ получен · голос не готов. "+voiceEngineStatus.getText());scheduleWake(1200); }
     }
     private void configureGiga() {
         disableWake();
