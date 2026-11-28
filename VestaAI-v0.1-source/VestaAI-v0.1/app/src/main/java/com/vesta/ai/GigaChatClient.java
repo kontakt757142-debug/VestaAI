@@ -35,7 +35,7 @@ final class GigaChatClient {
         c.setInstanceFollowRedirects(false);c.setConnectTimeout(10000);c.setReadTimeout(30000);
         c.setRequestMethod("POST");c.setDoOutput(true);
         c.setRequestProperty("Authorization",auth);c.setRequestProperty("Content-Type",contentType);
-        c.setRequestProperty("Accept","application/json");c.setRequestProperty("User-Agent","VestaAI/1.2.2");
+        c.setRequestProperty("Accept","application/json");c.setRequestProperty("User-Agent","VestaAI/1.2.3");
         if(oauth)c.setRequestProperty("RqUID",UUID.randomUUID().toString());
         try {
             byte[] bytes=body.getBytes(StandardCharsets.UTF_8);c.setFixedLengthStreamingMode(bytes.length);

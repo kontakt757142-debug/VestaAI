@@ -77,7 +77,7 @@ public class MainActivity extends Activity {
         LinearLayout body = new LinearLayout(this); body.setOrientation(LinearLayout.VERTICAL); body.setPadding(dp(24), dp(30), dp(24), dp(24));
         scroll.addView(body);
         label(body,"VESTA AI",29,Color.WHITE);
-        label(body,"Версия 1.2.2 · техсправочник 128 карточек · Vesta SW 21129",12,0xff8090a4);
+        label(body,"Версия 1.2.3 · техсправочник 128 карточек · Vesta SW 21129",12,0xff8090a4);
         label(body,"Я — LADA Vesta SW · ВАЗ-21129 · AMT · LPG STAG-200",13,0xffaab4c4);
         Button carButton = button(body,"🚗 Обо мне и моя техническая библиотека",false);
         carButton.setOnClickListener(v -> showCarProfile());
@@ -514,7 +514,7 @@ public class MainActivity extends Activity {
             return "Ошибка API HTTP "+code;
         }
         if(ex instanceof javax.net.ssl.SSLException){
-            StringBuilder detail=new StringBuilder("TLS 1.2.2: ");
+            StringBuilder detail=new StringBuilder("TLS 1.2.3: ");
             Throwable cause=ex;
             for(int i=0;cause!=null && i<6;i++,cause=cause.getCause()){
                 if(i>0)detail.append("\nПричина: ");
