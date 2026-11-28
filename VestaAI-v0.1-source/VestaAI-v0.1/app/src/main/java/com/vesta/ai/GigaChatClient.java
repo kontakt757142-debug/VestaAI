@@ -35,7 +35,7 @@ final class GigaChatClient {
         c.setInstanceFollowRedirects(false);c.setConnectTimeout(10000);c.setReadTimeout(30000);
         c.setRequestMethod("POST");c.setDoOutput(true);
         c.setRequestProperty("Authorization",auth);c.setRequestProperty("Content-Type",contentType);
-        c.setRequestProperty("Accept","application/json");c.setRequestProperty("User-Agent","VestaAI/1.1");
+        c.setRequestProperty("Accept","application/json");c.setRequestProperty("User-Agent","VestaAI/1.2");
         if(oauth)c.setRequestProperty("RqUID",UUID.randomUUID().toString());
         try {
             byte[] bytes=body.getBytes(StandardCharsets.UTF_8);c.setFixedLengthStreamingMode(bytes.length);
@@ -50,9 +50,10 @@ final class GigaChatClient {
     private void authorize() throws Exception {
         if(!access.isEmpty() && System.currentTimeMillis()<expires-60000)return;
         JSONObject result=transport.request("https://ngw.devices.sberbank.ru:9443/api/v2/oauth","Basic "+key,"application/x-www-form-urlencoded","scope=GIGACHAT_API_PERS",true);
-        access=result.getString("access_token");expires=result.getLong("expires_at");
+        access=result.getString("access_token");expires=expiryMillis(result.getLong("expires_at"));
         if(access.isEmpty()||expires<=System.currentTimeMillis())throw new IOException("Недействительный токен");
     }
+    static long expiryMillis(long value){return value>0 && value<100000000000L?value*1000L:value;}
     synchronized void check() throws Exception {authorize();}
     synchronized String ask(String question,OfflineVestaAdvisor.Context c,String knowledge,String history) throws Exception {
         if(exhausted)throw new ApiError(402);

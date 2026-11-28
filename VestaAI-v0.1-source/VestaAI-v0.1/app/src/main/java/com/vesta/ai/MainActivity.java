@@ -37,6 +37,9 @@ public class MainActivity extends Activity {
     private final ExecutorService aiWorker = Executors.newSingleThreadExecutor();
     private volatile GigaChatClient giga;
     private Button gigaSettings;
+    private TextView gigaStatus;
+    private final AtomicBoolean scanRequested=new AtomicBoolean(false);
+    private volatile String scanReport="";
     private volatile String gatewayUrl = "";
     private VestaKnowledgeBase knowledge;
     private final DialogueMemory conversation = new DialogueMemory();
@@ -74,7 +77,7 @@ public class MainActivity extends Activity {
         LinearLayout body = new LinearLayout(this); body.setOrientation(LinearLayout.VERTICAL); body.setPadding(dp(24), dp(30), dp(24), dp(24));
         scroll.addView(body);
         label(body,"VESTA AI",29,Color.WHITE);
-        label(body,"Версия 1.1.0 · техсправочник 128 карточек · Vesta SW 21129",12,0xff8090a4);
+        label(body,"Версия 1.2.0 · техсправочник 128 карточек · Vesta SW 21129",12,0xff8090a4);
         label(body,"Я — LADA Vesta SW · ВАЗ-21129 · AMT · LPG STAG-200",13,0xffaab4c4);
         Button carButton = button(body,"🚗 Обо мне и моя техническая библиотека",false);
         carButton.setOnClickListener(v -> showCarProfile());
@@ -107,6 +110,7 @@ public class MainActivity extends Activity {
         label(body,"128 оригинальных карточек с источниками, условиями применения и неопределённостями. Это расширенный справочник, но не копия полного заводского руководства. Точный ЭБУ, ревизии AMT и STAG пока не подтверждены.",12,0xffaab4c4);
         spacer(body,18);
         label(body,"ОБЛАЧНЫЙ ИИ · НАСТРОЙКИ",14,Color.WHITE);
+        gigaStatus=label(body,"GigaChat: не подключён",14,0xffaab4c4);
         gigaSettings = button(body,"⚙ GigaChat — личный бесплатный режим",true);
         gigaSettings.setOnClickListener(v -> configureGiga());
         gatewaySettings = button(body,"⚙ Другой ИИ через шлюз (может быть платным)",false);
@@ -126,6 +130,13 @@ public class MainActivity extends Activity {
         readCodes = button(body,"Прочитать ошибки двигателя",false);
         readCodes.setEnabled(false);
         readCodes.setOnClickListener(v -> requestEngineCodes());
+        Button scan=button(body,"Поиск блоков CAN (только чтение)",false);
+        scan.setOnClickListener(v -> {
+            if(!running||link==null){new AlertDialog.Builder(this).setMessage("Сначала подключи ELM327.").setPositiveButton("OK",null).show();return;}
+            new AlertDialog.Builder(this).setTitle("Поиск блоков CAN").setMessage("Только на стоящем автомобиле, двигатель выключен, зажигание включено, стояночный тормоз затянут. Поиск по ограниченному списку адресов; отсутствие ответа не означает отсутствие блока. Не запускай другие диагностические приложения.").setNegativeButton("Отмена",null).setPositiveButton("Автомобиль стоит, начать",(d,w)->{scanRequested.set(true);}).show();
+        });
+        Button scanLast=button(body,"Последний отчёт поиска блоков",false);
+        scanLast.setOnClickListener(v->new AlertDialog.Builder(this).setTitle("CAN отчёт").setMessage(scanReport.isEmpty()?"Поиск ещё не выполнялся":scanReport).setPositiveButton("OK",null).show());
         codeHistory = button(body,"История ответов DTC",false);
         codeHistory.setOnClickListener(v -> showCodeHistory());
         label(body,"Mode 03: сохранённые ошибки только двигателя. Пустой/неоднозначный ответ не считается отсутствием ошибок. Ничего не стираем.",12,0xffaab4c4);
@@ -194,6 +205,8 @@ public class MainActivity extends Activity {
         disconnect.setEnabled(true);
         readCodes.setEnabled(false);
         dtcRequested.set(false);
+        scanRequested.set(false);
+        scanReport="";
         synchronized (diagnosticLog) { diagnosticLog.setLength(0); }
         appendDiagnostic("Начало новой попытки подключения");
         clearValues();
@@ -215,6 +228,13 @@ public class MainActivity extends Activity {
                 int misses=0;
                 long lastSavedAt=0L;
                 while (isCurrent(token)) {
+                    if (scanRequested.getAndSet(false)) {
+                        clearValues();
+                        final String report=CanBlockScan.scan(c::command,()->isCurrent(token));
+                        scanReport=report;
+                        appendDiagnostic(report);
+                        runOnUiThread(()->{if(isCurrent(token))new AlertDialog.Builder(this).setTitle("Результат поиска CAN").setMessage(report).setPositiveButton("Закрыть",null).show();});
+                    }
                     if (dtcRequested.getAndSet(false)) readEngineCodes(c, token);
                     String rr=c.command("010C",3500);
                     Double r=ElmProtocol.parse(rr,0x0C);
@@ -301,6 +321,7 @@ public class MainActivity extends Activity {
         generation.incrementAndGet();
         running=false;
         dtcRequested.set(false);
+        scanRequested.set(false);
         ElmConnection c=link;
         if(c!=null)c.close();
         clearValues(); updateStatus("● Не подключено",0xffffb86b);
@@ -460,16 +481,30 @@ public class MainActivity extends Activity {
         android.widget.CheckBox free=new android.widget.CheckBox(this);free.setText("Подтверждаю: личный Freemium, без платных пакетов");form.addView(free);
         GigaChatClient current=giga;
         String state=current==null?"Не подключено":current.model()+" · токенов по ответам за сеанс: "+current.used()+(current.exhausted()?" · лимит исчерпан":"");
-        new AlertDialog.Builder(this).setTitle("GigaChat · "+state).setMessage("Ключ хранится только в памяти до закрытия процесса. Данные вопроса, справка и ограниченная телеметрия передаются напрямую GigaChat. Нужны официальные сертификаты Минцифры. Проверка авторизации не генерирует текст. Остаток бесплатных токенов проверяй в кабинете Сбера.")
-        .setView(form).setNegativeButton("Отмена",null).setNeutralButton("Отключить",(d,w)->{giga=null;gatewayUrl="";gatewayToken="";conversation.clear();voiceStatus.setText("Облако отключено.");})
-        .setPositiveButton("Подключить и проверить",(d,w)->{
-            String k=key.getText().toString().trim();key.setText("");
-            if(!free.isChecked()||!GigaChatClient.validKey(k)){voiceStatus.setText("Нужен действительный Authorization Key и подтверждение Freemium.");return;}
+        AlertDialog dialog=new AlertDialog.Builder(this).setTitle("GigaChat · "+state)
+        .setMessage("Ключ хранится в памяти. Проверка отправит один короткий запрос без текущей телеметрии. Используй только личный Freemium. Для TLS нужны официальные сертификаты Минцифры.")
+        .setView(form).setNegativeButton("Отмена",null).setNeutralButton("Отключить",(d,w)->{giga=null;gatewayUrl="";gatewayToken="";conversation.clear();gigaStatus.setText("GigaChat: отключён");})
+        .setPositiveButton("Подключить и проверить",null).create();
+        dialog.show();
+        dialog.getButton(AlertDialog.BUTTON_POSITIVE).setOnClickListener(v->{
+            String k=key.getText().toString().replaceAll("\\s+","");
+            if(!free.isChecked()){free.setError("Подтверди бесплатный режим");return;}
+            if(!GigaChatClient.validKey(k)){key.setError("Нужен полный Authorization Key (Base64)");return;}
             final GigaChatClient candidate=new GigaChatClient(k,models.getSelectedItem().toString());
-            giga=null;gatewayUrl="";gatewayToken="";conversation.clear();setAiEnabled(false);voiceStatus.setText("Проверяю авторизацию GigaChat…");
-            aiWorker.execute(()->{String message;boolean ok=false;try{candidate.check();ok=true;message="GigaChat: авторизация успешна. Можно разговаривать.";}catch(Exception ex){message="GigaChat: "+gigaError(ex);}
-                final boolean success=ok;final String text=message;runOnUiThread(()->{if(isFinishing()||isDestroyed())return;if(success)giga=candidate;setAiEnabled(true);voiceStatus.setText(text);});});
-        }).show();
+            giga=null;gatewayUrl="";gatewayToken="";conversation.clear();setAiEnabled(false);
+            dialog.setCancelable(false);dialog.getButton(-1).setEnabled(false);dialog.getButton(-2).setEnabled(false);dialog.getButton(-3).setEnabled(false);
+            gigaStatus.setText("GigaChat: проверяю авторизацию…");dialog.setTitle("GigaChat: подключение…");
+            aiWorker.execute(()->{
+                String message;boolean ok=false;String stage="OAuth";
+                try{candidate.check();stage="Генерация";candidate.ask("Ответь одним словом: привет",new OfflineVestaAdvisor.Context(null,null,null,0,System.currentTimeMillis()),"","");ok=true;message="Авторизация и генерация успешны.";}
+                catch(Exception ex){message=stage+": "+gigaError(ex);}
+                final boolean success=ok;final String text=message;
+                runOnUiThread(()->{if(isFinishing()||isDestroyed())return;setAiEnabled(true);gigaStatus.setText("GigaChat: "+text);voiceStatus.setText(text);
+                    if(success){giga=candidate;key.setText("");dialog.dismiss();new AlertDialog.Builder(this).setTitle("GigaChat подключён").setMessage(text).setPositiveButton("OK",null).show();}
+                    else{dialog.setTitle("Ошибка GigaChat");dialog.setMessage(text);dialog.setCancelable(true);dialog.getButton(-1).setEnabled(true);dialog.getButton(-2).setEnabled(true);dialog.getButton(-3).setEnabled(true);}
+                });
+            });
+        });
     }
     private String gigaError(Exception ex){
         if(ex instanceof GigaChatClient.ApiError){int code=((GigaChatClient.ApiError)ex).status;
@@ -479,7 +514,11 @@ public class MainActivity extends Activity {
             return "Ошибка API HTTP "+code;
         }
         if(ex instanceof javax.net.ssl.SSLException)return "Ошибка TLS. Установи официальные сертификаты Минцифры; проверка сертификатов обязательна.";
-        return "Нет связи или некорректный ответ сервиса.";
+        if(ex instanceof java.net.UnknownHostException)return "DNS: сервер не найден. Проверь интернет и DNS.";
+        if(ex instanceof java.net.SocketTimeoutException)return "Тайм-аут сети. Проверь доступ к API и порту 9443.";
+        if(ex instanceof java.net.ConnectException)return "Не удалось открыть соединение. Проверь сеть и порт 9443.";
+        if(ex instanceof org.json.JSONException)return "Некорректный формат JSON ответа API.";
+        return "Ошибка соединения: "+ex.getClass().getSimpleName();
     }
     private void setAiEnabled(boolean enabled){speakButton.setEnabled(enabled);askDeepSeek.setEnabled(enabled);voiceDeepSeek.setEnabled(enabled);gatewaySettings.setEnabled(enabled);gigaSettings.setEnabled(enabled);}
     private void configureGateway() {
@@ -507,7 +546,7 @@ public class MainActivity extends Activity {
                 if(!DeepSeekGatewayClient.validHttpsUrl(u) || t.length()<16){
                     new AlertDialog.Builder(this).setMessage("Нужен HTTPS-адрес своего шлюза и токен длиной минимум 16 символов.").setPositiveButton("OK",null).show();return;
                 }
-                giga=null; gatewayUrl=u; gatewayToken=t; conversation.clear();
+                giga=null; gigaStatus.setText("GigaChat: отключён (выбран шлюз)"); gatewayUrl=u; gatewayToken=t; conversation.clear();
                 voiceStatus.setText("Шлюз настроен. Гибридный диалог включён.");
             }).show();
     }
@@ -581,6 +620,7 @@ public class MainActivity extends Activity {
                 if(isFinishing()||isDestroyed())return;
                 setAiEnabled(true);
                 if(online)conversation.add(q,result);
+                if(personal!=null)gigaStatus.setText(online?"GigaChat: ответ получен · токенов за сеанс "+personal.used():"GigaChat: запрос не выполнен (см. ответ)");
                 showAnswer(q,result,online?(personal!=null?personal.model()+" · за сеанс "+personal.used()+" токенов":"ИИ"):"офлайн");
             });
         });
