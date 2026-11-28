@@ -63,11 +63,24 @@ public class MainActivity extends Activity {
     private static final int REQUEST_VOICE = 118;
     private static final long MAX_VOICE_FACT_AGE_MS = 7000L;
     private VehicleLogDb database;
+    private SecureStore secure;
+    private boolean rememberConversation=false;
+    private boolean shareCan=false;
+    private boolean alerts=false;
+    private long lastHotSample=0;
+    private int hotCount=0;
+    private boolean hotWarned=false;
+    private Button voiceLoopButton;
+    private android.speech.SpeechRecognizer wake;
+    private boolean wakeEnabled=false, aiBusy=false, foreground=false;
+    private final android.os.Handler handler=new android.os.Handler(android.os.Looper.getMainLooper());
+
     private static final int REQUEST_BT = 44;
 
     @Override public void onCreate(Bundle b) {
         super.onCreate(b);
         database = new VehicleLogDb(getApplicationContext());
+        secure=new SecureStore(this);
         try { knowledge = new VestaKnowledgeBase(getApplicationContext()); } catch(Exception e) { knowledge = null; }
         getWindow().setStatusBarColor(Color.rgb(15,19,28));
         getWindow().setNavigationBarColor(Color.rgb(15,19,28));
@@ -77,7 +90,7 @@ public class MainActivity extends Activity {
         LinearLayout body = new LinearLayout(this); body.setOrientation(LinearLayout.VERTICAL); body.setPadding(dp(24), dp(30), dp(24), dp(24));
         scroll.addView(body);
         label(body,"VESTA AI",29,Color.WHITE);
-        label(body,"Версия 1.2.3 · техсправочник 128 карточек · Vesta SW 21129",12,0xff8090a4);
+        label(body,"Версия 1.3.0 · техсправочник 128 карточек · Vesta SW 21129",12,0xff8090a4);
         label(body,"Я — LADA Vesta SW · ВАЗ-21129 · AMT · LPG STAG-200",13,0xffaab4c4);
         Button carButton = button(body,"🚗 Обо мне и моя техническая библиотека",false);
         carButton.setOnClickListener(v -> showCarProfile());
@@ -119,7 +132,12 @@ public class MainActivity extends Activity {
         askDeepSeek.setOnClickListener(v -> askDeepSeekDialog());
         voiceDeepSeek = button(body,"Начать новый разговор",false);
         voiceDeepSeek.setOnClickListener(v -> { conversation.clear(); voiceStatus.setText("Начат новый разговор."); });
-        label(body,"После настройки GigaChat или шлюза голосовые и текстовые вопросы могут отправляться в облако вместе с ограниченной телеметрией, справкой и недавними репликами. Журнал обслуживания остаётся локальным. Отключить облако можно в настройках.",12,0xffaab4c4);
+        Button memoryButton=button(body,"Память и приватность",false);
+        memoryButton.setOnClickListener(v->memorySettings());
+        voiceLoopButton=button(body,"Голосовая активация (экран открыт): выключена",false);
+        voiceLoopButton.setOnClickListener(v->toggleWake());
+        android.widget.CheckBox warning=new android.widget.CheckBox(this);warning.setText("Голосовое предупреждение: высокая температура ОЖ");body.addView(warning);warning.setOnCheckedChangeListener((b1,on)->alerts=on);
+        label(body,"После настройки GigaChat или шлюза голосовые и текстовые вопросы могут отправляться в облако вместе с ограниченной телеметрией, справкой, недавними и подходящими сохранёнными репликами. Журнал обслуживания остаётся локальным. Отключить облако можно в настройках.",12,0xffaab4c4);
         spacer(body,14);
         history = button(body,"История измерений",false);
         history.setOnClickListener(v -> showHistory());
@@ -137,6 +155,8 @@ public class MainActivity extends Activity {
         });
         Button scanLast=button(body,"Последний отчёт поиска блоков",false);
         scanLast.setOnClickListener(v->new AlertDialog.Builder(this).setTitle("CAN отчёт").setMessage(scanReport.isEmpty()?"Поиск ещё не выполнялся":scanReport).setPositiveButton("OK",null).show());
+        Button analyze=button(body,"Обсудить последний CAN отчёт с ИИ",false);
+        analyze.setOnClickListener(v->{if(scanReport.isEmpty()){voiceStatus.setText("Сначала выполни поиск CAN.");return;}new AlertDialog.Builder(this).setMessage("Отправить последний экспериментальный отчёт CAN в облако? Имена блоков не подтверждены.").setNegativeButton("Нет",null).setPositiveButton("Отправить",(di,w)->{shareCan=true;askCloud("Объясни последний отчёт CAN и ограничения диагностики");}).show();});
         codeHistory = button(body,"История ответов DTC",false);
         codeHistory.setOnClickListener(v -> showCodeHistory());
         label(body,"Mode 03: сохранённые ошибки только двигателя. Пустой/неоднозначный ответ не считается отсутствием ошибок. Ничего не стираем.",12,0xffaab4c4);
@@ -164,6 +184,7 @@ public class MainActivity extends Activity {
         setContentView(scroll);
         storageWorker.execute(()->{try{lastDtcRaw=database.mostRecentDtcRaw();}catch(Exception ignored){} });
         initializeVoice();
+        restorePrivate();
         askBluetoothPermission();
     }
     private int dp(int n) { return (int)(getResources().getDisplayMetrics().density*n+0.5f); }
@@ -196,7 +217,7 @@ public class MainActivity extends Activity {
         new AlertDialog.Builder(this).setTitle("Выберите свой ELM327").setItems(names,(dlg,which)->startConnection(devs.get(which))).setNegativeButton("Отмена",null).show();
     }
     private void updateStatus(String value,int color) { runOnUiThread(()->status.setTextColor(color)); runOnUiThread(()->status.setText(value)); }
-    private void clearValues() { lastRpmValue=null;lastTempValue=null;lastFactAt=0L; runOnUiThread(()->{rpm.setText("— об/мин");coolant.setText("— °C");lastUpdate.setText("Последний замер: нет текущих данных");}); }
+    private void clearValues() { runOnUiThread(()->{hotCount=0;lastHotSample=0;}); lastRpmValue=null;lastTempValue=null;lastFactAt=0L; runOnUiThread(()->{rpm.setText("— об/мин");coolant.setText("— °C");lastUpdate.setText("Последний замер: нет текущих данных");}); }
     private void startConnection(BluetoothDevice device) {
         stopConnection();
         final int token = generation.incrementAndGet();
@@ -266,6 +287,7 @@ public class MainActivity extends Activity {
                             if (!isCurrent(token)) return;
                             rpm.setText(rpmVal==null?"— об/мин":String.format(java.util.Locale.US,"%.0f об/мин",rpmVal));
                             coolant.setText(tempVal==null?"— °C":String.format(java.util.Locale.US,"%.0f °C",tempVal));
+                            checkTemperature(tempVal);
                             lastUpdate.setText("Последний подтверждённый ответ: "+new java.text.SimpleDateFormat("HH:mm:ss",java.util.Locale.getDefault()).format(new java.util.Date()));
                         });
                         updateStatus("● Данные от ЭБУ",0xff58d6a5);
@@ -431,16 +453,18 @@ public class MainActivity extends Activity {
                 voiceStatus.setText("Синтез речи недоступен. Проверьте настройки TTS Android.");
                 return;
             }
+            tts.setOnUtteranceProgressListener(new android.speech.tts.UtteranceProgressListener(){public void onStart(String id){runOnUiThread(()->stopWake());}public void onDone(String id){runOnUiThread(()->scheduleWake(1000));}public void onError(String id){runOnUiThread(()->scheduleWake(1500));}});
             int language = tts.setLanguage(new Locale("ru", "RU"));
             ttsReady = language != TextToSpeech.LANG_MISSING_DATA && language != TextToSpeech.LANG_NOT_SUPPORTED;
             voiceStatus.setText(ttsReady ? "Голос готов. Нажмите микрофон." : "Русский голос TTS не установлен. Откройте настройки синтеза речи Android.");
         }));
     }
     private void startVoiceRecognition() {
+        stopWake();
         Intent intent = new Intent(RecognizerIntent.ACTION_RECOGNIZE_SPEECH);
         intent.putExtra(RecognizerIntent.EXTRA_LANGUAGE_MODEL, RecognizerIntent.LANGUAGE_MODEL_FREE_FORM);
         intent.putExtra(RecognizerIntent.EXTRA_LANGUAGE, "ru-RU");
-        intent.putExtra(RecognizerIntent.EXTRA_PROMPT, "Спросите о температуре или оборотах Весты");
+        intent.putExtra(RecognizerIntent.EXTRA_PROMPT, "Задайте любой вопрос Весте");
         try {
             voiceStatus.setText("Слушаю вопрос…");
             startActivityForResult(intent, REQUEST_VOICE);
@@ -470,20 +494,24 @@ public class MainActivity extends Activity {
         askCloud(phrases.get(0));
     }
     private void showAnswer(String q, String answer, String mode) {
+        stopWake();
         voiceStatus.setText("Вы: " + q + "\nВеста (" + mode + "): " + answer);
         if(ttsReady && tts!=null) tts.speak(answer,TextToSpeech.QUEUE_FLUSH,null,"vesta-answer");
+        else scheduleWake(1200);
     }
     private void configureGiga() {
+        disableWake();
         LinearLayout form=new LinearLayout(this);form.setOrientation(LinearLayout.VERTICAL);form.setPadding(dp(18),dp(8),dp(18),0);
         EditText key=new EditText(this);key.setSingleLine(true);key.setInputType(InputType.TYPE_CLASS_TEXT|InputType.TYPE_TEXT_VARIATION_PASSWORD);key.setHint("Новый Authorization Key (Base64)");form.addView(key);
         android.widget.Spinner models=new android.widget.Spinner(this);
         android.widget.ArrayAdapter<String> adapter=new android.widget.ArrayAdapter<>(this,android.R.layout.simple_spinner_item,GigaChatClient.MODELS);adapter.setDropDownViewResource(android.R.layout.simple_spinner_dropdown_item);models.setAdapter(adapter);form.addView(models);
         android.widget.CheckBox free=new android.widget.CheckBox(this);free.setText("Подтверждаю: личный Freemium, без платных пакетов");form.addView(free);
+        android.widget.CheckBox save=new android.widget.CheckBox(this);save.setText("Сохранить ключ на этом телефоне (Android Keystore)");form.addView(save);
         GigaChatClient current=giga;
         String state=current==null?"Не подключено":current.model()+" · токенов по ответам за сеанс: "+current.used()+(current.exhausted()?" · лимит исчерпан":"");
         AlertDialog dialog=new AlertDialog.Builder(this).setTitle("GigaChat · "+state)
-        .setMessage("Ключ хранится в памяти. Проверка отправит один короткий запрос без текущей телеметрии. Используй только личный Freemium. Корневой сертификат GigaChat включается при сборке APK.")
-        .setView(form).setNegativeButton("Отмена",null).setNeutralButton("Отключить",(d,w)->{giga=null;gatewayUrl="";gatewayToken="";conversation.clear();gigaStatus.setText("GigaChat: отключён");})
+        .setMessage("Ключ можно сохранить в зашифрованном виде. Проверка отправит один короткий запрос без текущей телеметрии. Используй только личный Freemium. Корневой сертификат GigaChat включается при сборке APK.")
+        .setView(form).setNegativeButton("Отмена",null).setNeutralButton("Отключить",(d,w)->{giga=null;secure.remove("giga");gatewayUrl="";gatewayToken="";conversation.clear();gigaStatus.setText("GigaChat: отключён");})
         .setPositiveButton("Подключить и проверить",null).create();
         dialog.show();
         dialog.getButton(AlertDialog.BUTTON_POSITIVE).setOnClickListener(v->{
@@ -500,7 +528,7 @@ public class MainActivity extends Activity {
                 catch(Exception ex){message=stage+": "+gigaError(ex);}
                 final boolean success=ok;final String text=message;
                 runOnUiThread(()->{if(isFinishing()||isDestroyed())return;setAiEnabled(true);gigaStatus.setText("GigaChat: "+text);voiceStatus.setText(text);
-                    if(success){giga=candidate;key.setText("");dialog.dismiss();new AlertDialog.Builder(this).setTitle("GigaChat подключён").setMessage(text).setPositiveButton("OK",null).show();}
+                    if(success){giga=candidate;try{if(save.isChecked())secure.put("giga",candidate.model()+"\n"+k);else secure.remove("giga");}catch(Exception err){gigaStatus.setText("GigaChat подключён; ключ не сохранён");}key.setText("");dialog.dismiss();new AlertDialog.Builder(this).setTitle("GigaChat подключён").setMessage(text).setPositiveButton("OK",null).show();}
                     else{dialog.setTitle("Ошибка GigaChat");dialog.setMessage(text);dialog.setCancelable(true);dialog.getButton(-1).setEnabled(true);dialog.getButton(-2).setEnabled(true);dialog.getButton(-3).setEnabled(true);}
                 });
             });
@@ -535,7 +563,7 @@ public class MainActivity extends Activity {
         if(ex instanceof org.json.JSONException)return "Некорректный формат JSON ответа API.";
         return "Ошибка соединения: "+ex.getClass().getSimpleName();
     }
-    private void setAiEnabled(boolean enabled){speakButton.setEnabled(enabled);askDeepSeek.setEnabled(enabled);voiceDeepSeek.setEnabled(enabled);gatewaySettings.setEnabled(enabled);gigaSettings.setEnabled(enabled);}
+    private void setAiEnabled(boolean enabled){aiBusy=!enabled;speakButton.setEnabled(enabled);askDeepSeek.setEnabled(enabled);voiceDeepSeek.setEnabled(enabled);gatewaySettings.setEnabled(enabled);gigaSettings.setEnabled(enabled);}
     private void configureGateway() {
         LinearLayout form = new LinearLayout(this);
         form.setPadding(dp(18),dp(8),dp(18),0);
@@ -554,14 +582,14 @@ public class MainActivity extends Activity {
         new AlertDialog.Builder(this).setTitle("Защищённый шлюз DeepSeek")
             .setMessage("Вводи только HTTPS-адрес своего шлюза. Ключ DeepSeek хранится на сервере, НЕ здесь. Токен сохраняется только в памяти процесса. Включение разрешает отправку обычных вопросов, ограниченной телеметрии, справки и последних реплик в облако. Не вводи личные данные.")
             .setView(form).setNegativeButton("Отмена",null)
-            .setNeutralButton("Отключить",(d,w)->{giga=null;gatewayUrl="";gatewayToken="";conversation.clear();voiceStatus.setText("Облачный ИИ отключён.");})
+            .setNeutralButton("Отключить",(d,w)->{giga=null;secure.remove("giga");gatewayUrl="";gatewayToken="";conversation.clear();voiceStatus.setText("Облачный ИИ отключён.");})
             .setPositiveButton("Сохранить",(d,w)->{
                 String u=url.getText().toString().trim();
                 String t=token.getText().toString().trim();
                 if(!DeepSeekGatewayClient.validHttpsUrl(u) || t.length()<16){
                     new AlertDialog.Builder(this).setMessage("Нужен HTTPS-адрес своего шлюза и токен длиной минимум 16 символов.").setPositiveButton("OK",null).show();return;
                 }
-                giga=null; gigaStatus.setText("GigaChat: отключён (выбран шлюз)"); gatewayUrl=u; gatewayToken=t; conversation.clear();
+                giga=null; secure.remove("giga"); gigaStatus.setText("GigaChat: отключён (выбран шлюз)"); gatewayUrl=u; gatewayToken=t; conversation.clear();
                 voiceStatus.setText("Шлюз настроен. Гибридный диалог включён.");
             }).show();
     }
@@ -602,6 +630,8 @@ public class MainActivity extends Activity {
     private void askCloud(String question) {
         if(question==null || question.trim().isEmpty())return;
         final String q=question.trim();
+        final boolean includeCan=shareCan;shareCan=false;
+        if(aiBusy)return;
         if(q.length()>1200){showAnswer(q,"Сократи вопрос до 1200 символов.","локально");return;}
         if(DialogueMemory.serviceQuestion(q)) {
             storageWorker.execute(()->{
@@ -612,6 +642,7 @@ public class MainActivity extends Activity {
                 runOnUiThread(()->{if(!isDestroyed()&&!isFinishing())showAnswer(q,text,"журнал");});
             }); return;
         }
+        if(includeCan && giga==null && (!DeepSeekGatewayClient.validHttpsUrl(gatewayUrl)||gatewayToken.isEmpty())){showAnswer(q,"Облако не подключено. Отчёт доступен локально.","офлайн");return;}
         String direct=DialogueMemory.directFact(q,contextSnapshot());
         if(direct!=null){showAnswer(q,direct,"локально");return;}
         final GigaChatClient personal=giga;
@@ -621,12 +652,16 @@ public class MainActivity extends Activity {
         }
         final String u=gatewayUrl, token=gatewayToken;
         final String previous=conversation.context();
+        final String recalled=rememberConversation?conversation.recall(q):"";
+        final String can=includeCan?scanReport:"";
         setAiEnabled(false);
         voiceStatus.setText("Веста обдумывает вопрос…");
         aiWorker.execute(()->{
             String answer; boolean success=false;
             try {
                 String excerpt=knowledge==null?"":knowledge.cloudExcerpt(q+" "+conversation.lastQuestion(),2400);
+                if(!recalled.isEmpty())excerpt+="\nИсторические реплики (не факты о текущем состоянии): "+recalled;
+                if(!can.isEmpty())excerpt+="\nИсторический экспериментальный CAN отчёт (не текущие данные, блоки не идентифицированы): "+can;
                 answer=personal!=null?personal.ask(DialogueMemory.redact(q),contextSnapshot(),DialogueMemory.redact(excerpt),previous):DeepSeekGatewayClient.ask(u,token,DialogueMemory.redact(q),contextSnapshot(),DialogueMemory.redact(excerpt),previous);
                 success=true;
             } catch(Exception ex){answer=(personal!=null?gigaError(ex):"Облако недоступно.")+" "+answerVoice(q);}
@@ -634,7 +669,7 @@ public class MainActivity extends Activity {
             runOnUiThread(()->{
                 if(isFinishing()||isDestroyed())return;
                 setAiEnabled(true);
-                if(online)conversation.add(q,result);
+                if(online){conversation.add(q,result);if(rememberConversation)try{secure.put("memory",conversation.archive());}catch(Exception e){voiceStatus.setText("Не удалось сохранить память");}}
                 if(personal!=null)gigaStatus.setText(online?"GigaChat: ответ получен · токенов за сеанс "+personal.used():"GigaChat: запрос не выполнен (см. ответ)");
                 showAnswer(q,result,online?(personal!=null?personal.model()+" · за сеанс "+personal.used()+" токенов":"ИИ"):"офлайн");
             });
@@ -720,5 +755,18 @@ public class MainActivity extends Activity {
                 });
             }).show();
     }
-    @Override protected void onDestroy() { stopConnection(); if(tts!=null){tts.stop();tts.shutdown();} worker.shutdownNow(); storageWorker.shutdown(); aiWorker.shutdownNow(); super.onDestroy(); }
+    private void restorePrivate(){
+        try{String saved=secure.get("memory");rememberConversation="yes".equals(secure.get("memory_enabled"));if(rememberConversation)conversation.restore(saved);String g=secure.get("giga");if(!g.isEmpty()){String[] a=g.split("\n",2);if(a.length==2&&GigaChatClient.validKey(a[1])&&java.util.Arrays.asList(GigaChatClient.MODELS).contains(a[0])){GigaChatClient candidate=new GigaChatClient(a[1],a[0]);setAiEnabled(false);gigaStatus.setText("GigaChat: проверка сохранённого ключа…");aiWorker.execute(()->{String error=null;try{candidate.check();}catch(Exception e){error=gigaError(e);}final String msg=error;runOnUiThread(()->{if(isDestroyed()||isFinishing())return;setAiEnabled(true);if(msg==null){giga=candidate;gigaStatus.setText("GigaChat: авторизация восстановлена");}else gigaStatus.setText("GigaChat: "+msg);});});}}}catch(Exception e){gigaStatus.setText("Не удалось открыть защищённое хранилище; введи ключ заново");}
+    }
+    private void memorySettings(){if(aiBusy)return;disableWake();new AlertDialog.Builder(this).setTitle("Локальная память").setMessage("До 60 сокращённых облачных пар реплик, шифрование Android Keystore. Старые записи можно посмотреть здесь; при включении памяти в облако также могут передаваться до двух подходящих старых реплик. Не вводи секреты в разговор.\n\n"+conversation.archive().replace('\u001e','\n')).setNeutralButton("Удалить всё",(d,w)->{conversation.erase();secure.remove("memory");secure.remove("memory_enabled");rememberConversation=false;}).setNegativeButton("Закрыть",null).setPositiveButton(rememberConversation?"Не сохранять далее":"Сохранять историю",(d,w)->{rememberConversation=!rememberConversation;if(!rememberConversation){secure.remove("memory");secure.remove("memory_enabled");}else try{secure.put("memory",conversation.archive());secure.put("memory_enabled","yes");}catch(Exception e){rememberConversation=false;}}).show();}
+    private void checkTemperature(Double value){long now=android.os.SystemClock.elapsedRealtime();if(now-lastHotSample>10000)hotCount=0;lastHotSample=now;if(!alerts||value==null){hotCount=0;return;}if(value>=115){hotCount++;if(hotCount>=3&&!hotWarned){hotWarned=true;disableWake();String msg="Высокая температура охлаждающей жидкости по трём замерам. Безопасно остановись и проверь состояние двигателя. Это предупредительный порог, не заводская норма.";voiceStatus.setText(msg);if(ttsReady&&tts!=null)tts.speak(msg,TextToSpeech.QUEUE_FLUSH,null,"vesta-warning");}}else{hotCount=0;if(value<105)hotWarned=false;}}
+    private void toggleWake(){if(wakeEnabled){disableWake();return;}if(checkSelfPermission(Manifest.permission.RECORD_AUDIO)!=PackageManager.PERMISSION_GRANTED){requestPermissions(new String[]{Manifest.permission.RECORD_AUDIO},121);voiceStatus.setText("Разреши микрофон, затем включи режим снова.");return;}if(!android.speech.SpeechRecognizer.isRecognitionAvailable(this)){voiceStatus.setText("Сервис распознавания недоступен");return;}new AlertDialog.Builder(this).setMessage("Режим слушает микрофон только при открытом экране приложения. Сервис Android может отправлять речь в сеть. Используй на стоянке; скажи Веста и вопрос одной фразой.").setNegativeButton("Нет",null).setPositiveButton("Включить",(d,w)->{wakeEnabled=true;voiceLoopButton.setText("Голосовая активация: включена");scheduleWake(300);}).show();}
+    private void disableWake(){wakeEnabled=false;stopWake();if(voiceLoopButton!=null)voiceLoopButton.setText("Голосовая активация (экран открыт): выключена");}
+    private void stopWake(){if(wake!=null){android.speech.SpeechRecognizer old=wake;wake=null;old.cancel();old.destroy();}}
+    private final Runnable wakeTask=()->listenWake();
+    private void scheduleWake(long delay){handler.removeCallbacks(wakeTask);if(wakeEnabled&&foreground)handler.postDelayed(wakeTask,delay);}
+    private void listenWake(){if(!wakeEnabled||!foreground||isFinishing()||isDestroyed())return;if(aiBusy||(tts!=null&&tts.isSpeaking())){scheduleWake(1500);return;}if(wake!=null)return;try{final android.speech.SpeechRecognizer rec=android.speech.SpeechRecognizer.createSpeechRecognizer(this);wake=rec;rec.setRecognitionListener(new android.speech.RecognitionListener(){public void onReadyForSpeech(Bundle b){}public void onBeginningOfSpeech(){}public void onRmsChanged(float f){}public void onBufferReceived(byte[] b){}public void onEndOfSpeech(){}public void onPartialResults(Bundle b){}public void onEvent(int i,Bundle b){}public void onError(int i){if(wake!=rec)return;stopWake();if(i==9||i==5){disableWake();voiceStatus.setText("Голосовой режим остановлен: "+i);}else scheduleWake(2500);}public void onResults(Bundle b){if(wake!=rec)return;ArrayList<String> a=b.getStringArrayList(android.speech.SpeechRecognizer.RESULTS_RECOGNITION);stopWake();if(a!=null&&!a.isEmpty()){String q=a.get(0).trim();if(q.toLowerCase(Locale.ROOT).matches("^веста[ ,.!?].+")){askCloud(q.substring(5).replaceFirst("^[ ,.!?]+",""));scheduleWake(2000);return;}}scheduleWake(1200);}});Intent i=new Intent(RecognizerIntent.ACTION_RECOGNIZE_SPEECH);i.putExtra(RecognizerIntent.EXTRA_LANGUAGE_MODEL,RecognizerIntent.LANGUAGE_MODEL_FREE_FORM);i.putExtra(RecognizerIntent.EXTRA_LANGUAGE,"ru-RU");rec.startListening(i);}catch(Exception e){disableWake();voiceStatus.setText("Голосовой режим недоступен");}}
+    @Override protected void onResume(){super.onResume();foreground=true;}
+    @Override protected void onPause(){foreground=false;disableWake();super.onPause();}
+    @Override protected void onDestroy() { stopWake();handler.removeCallbacksAndMessages(null);stopConnection(); if(tts!=null){tts.stop();tts.shutdown();} worker.shutdownNow(); storageWorker.shutdown(); aiWorker.shutdownNow(); super.onDestroy(); }
 }

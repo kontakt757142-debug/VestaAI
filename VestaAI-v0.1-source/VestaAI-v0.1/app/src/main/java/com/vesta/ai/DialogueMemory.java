@@ -1,12 +1,24 @@
 package com.vesta.ai;
 import java.util.ArrayDeque;
 import java.util.Locale;
-/** Bounded session memory; no persistent cloud transcript or vehicle commands. */
+/** Bounded session memory and opt-in archive, persisted by the caller. */
 public final class DialogueMemory {
     private final ArrayDeque<String> turns=new ArrayDeque<>();
     private String last="";
+    private final ArrayDeque<String> archive=new ArrayDeque<>();
+    public synchronized String archive(){return String.join("\u001e",archive);}
+    public synchronized void restore(String data){archive.clear();turns.clear();last="";for(String item:data.split("\u001e")){if(!item.isEmpty()){archive.addLast(clip(item,900));while(archive.size()>60)archive.removeFirst();}}}
+    public synchronized String recall(String question){
+        String[] words=normalize(question).split("[^\\p{L}\\p{N}]+");
+        StringBuilder result=new StringBuilder();int count=0;
+        java.util.Iterator<String> it=archive.descendingIterator();
+        while(it.hasNext()&&count<2){String item=it.next();if(turns.contains(item))continue;String lower=normalize(item);boolean match=false;for(String w:words)if(w.length()>=5&&!java.util.Arrays.asList("расскажи","пожалуйста","помнишь","привет","можешь","вспомни","какой","какая","какие").contains(w)&&lower.contains(w)){match=true;break;}if(match){result.append(clip(item,650)).append('\n');count++;}}
+        return result.toString();
+    }
+    public synchronized void erase(){clear();archive.clear();}
+
     public synchronized void clear(){turns.clear();last="";}
-    public synchronized void add(String question,String answer){last=redact(question);turns.addLast("Водитель: "+clip(last,350)+"\nВеста: "+clip(redact(answer),450));while(turns.size()>3)turns.removeFirst();}
+    public synchronized void add(String question,String answer){last=redact(question);turns.addLast("Водитель: "+clip(last,350)+"\nВеста: "+clip(redact(answer),450));while(turns.size()>3)turns.removeFirst();archive.addLast(turns.peekLast().replace("\u001e"," "));while(archive.size()>60)archive.removeFirst();}
     public synchronized String lastQuestion(){return last;}
     public synchronized String context(){return String.join("\n",turns);}
     private static String clip(String s,int n){return s.length()>n?s.substring(0,n):s;}
