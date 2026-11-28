@@ -1,0 +1,19 @@
+{
+  "release": "1.1.0",
+  "project_root": "VestaAI-v0.1-source/VestaAI-v0.1",
+  "knowledge_entries": 128,
+  "verified": "See TEST_REPORT.md",
+  "vehicle_identifiers_removed": true,
+  "cloud_providers": [
+    "gigachat-personal-direct",
+    "deepseek-gateway",
+    "gemini-gateway"
+  ],
+  "mandatory_confirmation": [
+    "ECU ID",
+    "AMT revision",
+    "STAG exact model",
+    "oil sump",
+    "fuel tank capacity"
+  ]
+}
