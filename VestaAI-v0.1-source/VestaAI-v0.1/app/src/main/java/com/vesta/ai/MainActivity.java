@@ -56,6 +56,12 @@ public class MainActivity extends Activity {
     private TextView voiceStatus;
     private TextToSpeech tts;
     private boolean ttsReady = false;
+    private static final String RUVOICE = "ru.kost.ruvoice";
+    private int voiceGeneration = 0;
+    private TextView voiceEngineStatus;
+    private android.content.SharedPreferences voicePrefs(){return getSharedPreferences("voice_settings",MODE_PRIVATE);}
+    private void voiceInfo(String text){voiceStatus.setText(text);if(voiceEngineStatus!=null)voiceEngineStatus.setText(text);}
+
     private volatile Double lastRpmValue, lastTempValue;
     private volatile long lastFactAt = 0L;
     private volatile String lastDtcRaw = null;
@@ -173,6 +179,11 @@ public class MainActivity extends Activity {
         gatewaySettings.setOnClickListener(v -> configureGateway());
         Button memoryButton=button(body,"Память и приватность",false);
         memoryButton.setOnClickListener(v->memorySettings());
+        LinearLayout voiceCard=card(body);
+        label(voiceCard,"ГОЛОС ВЕСТЫ",18,Color.WHITE);
+        voiceEngineStatus=label(voiceCard,"Подготовка синтеза…",13,MUTED);
+        button(voiceCard,"Настроить голос",false).setOnClickListener(v->showVoiceSettings());
+        button(voiceCard,"Прослушать голос",true).setOnClickListener(v->testVoice());
         voiceLoopButton=button(body,"Голосовая активация (экран открыт): выключена",false);
         voiceLoopButton.setOnClickListener(v->toggleWake());
         android.widget.CheckBox warning=new android.widget.CheckBox(this);warning.setText("Голосовое предупреждение: высокая температура ОЖ");body.addView(warning);warning.setOnCheckedChangeListener((b1,on)->alerts=on);
@@ -213,7 +224,7 @@ public class MainActivity extends Activity {
         LinearLayout root=new LinearLayout(this);root.setOrientation(LinearLayout.VERTICAL);root.setBackgroundColor(BG);
         LinearLayout head=row(root);head.setGravity(Gravity.CENTER_VERTICAL);head.setPadding(dp(16),dp(10),dp(12),dp(4));
         LinearLayout brand=new LinearLayout(this);brand.setOrientation(LinearLayout.VERTICAL);head.addView(brand,new LinearLayout.LayoutParams(0,-2,1));
-        TextView logo=label(brand,"V  Vesta AI",27,Color.WHITE);logo.setTypeface(null,android.graphics.Typeface.BOLD);pageTitle=label(brand,"LADA Vesta SW · 1.4.0",12,MUTED);
+        TextView logo=label(brand,"V  Vesta AI",27,Color.WHITE);logo.setTypeface(null,android.graphics.Typeface.BOLD);pageTitle=label(brand,"LADA Vesta SW · 1.5.0",12,MUTED);
         TextView gear=new TextView(this);gear.setText("⚙");gear.setTextColor(ACCENT);gear.setTextSize(27);gear.setGravity(Gravity.CENTER);gear.setContentDescription("Настройки");gear.setBackground(surface(PANEL,BG,0xff345267,16));head.addView(gear,new LinearLayout.LayoutParams(dp(52),dp(52)));gear.setOnClickListener(v->showPage(5));
         LinearLayout chips=row(root);chips.setPadding(dp(12),0,dp(12),dp(5));cloudChip=chip(chips,"GigaChat · офлайн",()->showPage(5));elmChip=chip(chips,"ELM327 · нет связи",()->showPage(5));
         alertBanner=label(root,"",14,0xffffc784);alertBanner.setPadding(dp(14),dp(4),dp(14),dp(4));alertBanner.setVisibility(View.GONE);
@@ -224,7 +235,7 @@ public class MainActivity extends Activity {
         setContentView(root);
     }
     private TextView chip(LinearLayout r,String title,Runnable action){TextView t=new TextView(this);t.setText(title);t.setTextColor(MUTED);t.setTextSize(12);t.setGravity(Gravity.CENTER);t.setPadding(dp(4),dp(4),dp(4),dp(4));t.setBackground(surface(PANEL,BG,0xff345267,18));r.addView(t,weighted(dp(48)));t.setOnClickListener(v->action.run());t.setFocusable(true);return t;}
-    private void showPage(int index){currentPage=index;String[] titles={"LADA Vesta SW · 1.4.0","Голосовой помощник","Диагностика","Телеметрия","Обслуживание","Настройки · 1.4.0"};pageTitle.setText(titles[index]);for(int i=0;i<screens.length;i++)screens[i].setVisibility(i==index?View.VISIBLE:View.GONE);for(int i=0;i<tabs.length;i++){tabs[i].setTextColor(i==index?ACCENT:MUTED);tabs[i].setCompoundDrawableTintList(android.content.res.ColorStateList.valueOf(i==index?ACCENT:MUTED));tabs[i].setBackground(i==index?surface(0xff254857,0xff193141,0xff427d8a,14):null);tabs[i].setSelected(i==index);}if(index==4)refreshService();}
+    private void showPage(int index){currentPage=index;String[] titles={"LADA Vesta SW · 1.5.0","Голосовой помощник","Диагностика","Телеметрия","Обслуживание","Настройки · 1.5.0"};pageTitle.setText(titles[index]);for(int i=0;i<screens.length;i++)screens[i].setVisibility(i==index?View.VISIBLE:View.GONE);for(int i=0;i<tabs.length;i++){tabs[i].setTextColor(i==index?ACCENT:MUTED);tabs[i].setCompoundDrawableTintList(android.content.res.ColorStateList.valueOf(i==index?ACCENT:MUTED));tabs[i].setBackground(i==index?surface(0xff254857,0xff193141,0xff427d8a,14):null);tabs[i].setSelected(i==index);}if(index==4)refreshService();}
     @Override public void onBackPressed(){if(currentPage!=0)showPage(0);else super.onBackPressed();}
     private void hero(LinearLayout p){android.widget.ImageView image=new android.widget.ImageView(this);image.setImageResource(R.drawable.cockpit_car);image.setScaleType(android.widget.ImageView.ScaleType.CENTER_CROP);image.setContentDescription("Иллюстрация LADA Vesta SW");image.setBackground(surface(PANEL,BG,0xff345267,20));image.setClipToOutline(true);p.addView(image,new LinearLayout.LayoutParams(-1,dp(144)));spacer(p,8);}
     private void refreshService(){if(servicePreview==null)return;storageWorker.execute(()->{try{String result=database.recentService(5);runOnUiThread(()->{if(!isDestroyed())servicePreview.setText(result);});}catch(Exception ex){runOnUiThread(()->servicePreview.setText("Журнал недоступен"));}});}
@@ -505,19 +516,73 @@ public class MainActivity extends Activity {
     }
     // Android's built-in voice interfaces: no OpenAI API, no vehicle control commands.
     private void initializeVoice() {
-        voiceStatus.setText("Подготавливаем русскую озвучку…");
-        tts = new TextToSpeech(getApplicationContext(), result -> runOnUiThread(() -> {
-            if (isFinishing() || isDestroyed()) return;
-            if (result != TextToSpeech.SUCCESS || tts == null) {
-                ttsReady = false;
-                voiceStatus.setText("Синтез речи недоступен. Проверьте настройки TTS Android.");
-                return;
-            }
-            tts.setOnUtteranceProgressListener(new android.speech.tts.UtteranceProgressListener(){public void onStart(String id){runOnUiThread(()->stopWake());}public void onDone(String id){runOnUiThread(()->scheduleWake(1000));}public void onError(String id){runOnUiThread(()->scheduleWake(1500));}});
-            int language = tts.setLanguage(new Locale("ru", "RU"));
-            ttsReady = language != TextToSpeech.LANG_MISSING_DATA && language != TextToSpeech.LANG_NOT_SUPPORTED;
-            voiceStatus.setText(ttsReady ? "Голос готов. Нажмите микрофон." : "Русский голос TTS не установлен. Откройте настройки синтеза речи Android.");
-        }));
+        final int attempt=++voiceGeneration;
+        ttsReady=false;
+        if(tts!=null){tts.stop();tts.shutdown();tts=null;}
+        final boolean ru=voicePrefs().getBoolean("ruvoice",true);
+        voiceInfo("Подключение: "+(ru?"RuVoice / Silero":"системный TTS"));
+        if(ru && getPackageManager().queryIntentServices(new Intent(TextToSpeech.Engine.INTENT_ACTION_TTS_SERVICE).setPackage(RUVOICE),0).isEmpty()){
+            voiceInfo("RuVoice не обнаружен. Установи движок или выбери системный TTS вручную.");return;
+        }
+        TextToSpeech.OnInitListener listener=result->handler.post(()->{
+            if(attempt!=voiceGeneration||isFinishing()||isDestroyed())return;
+            if(result!=TextToSpeech.SUCCESS||tts==null){voiceInfo("Ошибка запуска TTS: "+result);return;}
+            try{
+                int lang=tts.setLanguage(new Locale("ru","RU"));
+                if(lang<0){voiceInfo("Русский голос недоступен: "+lang+". Проверь голосовой пакет RuVoice.");return;}
+                java.util.List<android.speech.tts.Voice> voices=russianVoices();
+                String wanted=voicePrefs().getString("speaker","");
+                android.speech.tts.Voice selected=null;
+                for(android.speech.tts.Voice v:voices)if(v.getName().equals(wanted))selected=v;
+                if(ru && voices.stream().noneMatch(v->looksLikeSilero(v.getName()))){voiceInfo("RuVoice запрошен, но голоса Silero не обнаружены. Возможен автоматический переход Android на другой движок. Проверь пакет голосов.");return;}
+                if(ru && (selected==null||!looksLikeSilero(selected.getName()))){
+                    android.speech.tts.Voice current=tts.getVoice();
+                    if(current!=null&&looksLikeSilero(current.getName())&&voices.contains(current))selected=current;
+                    else for(android.speech.tts.Voice v:voices)if(looksLikeSilero(v.getName())){selected=v;break;}
+                }
+                if(selected!=null&&tts.setVoice(selected)!=TextToSpeech.SUCCESS){voiceInfo("Не удалось выбрать голос: "+selected.getName());return;}
+                tts.setSpeechRate(voicePrefs().getFloat("rate",0.95f));tts.setPitch(voicePrefs().getFloat("pitch",1f));
+                tts.setOnUtteranceProgressListener(new android.speech.tts.UtteranceProgressListener(){
+                    public void onStart(String id){handler.post(()->{if(attempt==voiceGeneration)stopWake();});}
+                    public void onDone(String id){handler.post(()->{if(attempt==voiceGeneration){if("vesta-voice-test".equals(id))voiceInfo("Тест озвучки завершён · "+activeVoice());scheduleWake(1000);}});}
+                    public void onError(String id){onError(id,TextToSpeech.ERROR);}
+                    public void onError(String id,int code){handler.post(()->{if(attempt==voiceGeneration){voiceInfo("Ошибка синтеза: "+code+" · "+activeVoice());scheduleWake(1500);}});}
+                });
+                ttsReady=true;voiceInfo("Голос готов · "+activeVoice());
+            }catch(Exception e){voiceInfo("Ошибка настройки голоса: "+e.getClass().getSimpleName());}
+        });
+        tts=ru?new TextToSpeech(getApplicationContext(),listener,RUVOICE):new TextToSpeech(getApplicationContext(),listener);
+    }
+    private static boolean looksLikeSilero(String name){
+        String n=name.toLowerCase(Locale.ROOT);
+        return n.contains("silero")||n.contains("xenia")||n.contains("kseniya")||n.contains("baya")||n.contains("aidar")||n.contains("eugene");
+    }
+    private String activeVoice(){android.speech.tts.Voice v=tts==null?null:tts.getVoice();return (voicePrefs().getBoolean("ruvoice",true)?"Запрошен RuVoice":"Системный TTS")+" · "+(v==null?"голос неизвестен":v.getName());}
+    private java.util.List<android.speech.tts.Voice> russianVoices(){
+        java.util.List<android.speech.tts.Voice> result=new ArrayList<>();
+        if(tts!=null){Set<android.speech.tts.Voice> all=tts.getVoices();if(all!=null)for(android.speech.tts.Voice v:all)if("ru".equals(v.getLocale().getLanguage()))result.add(v);}
+        result.sort(java.util.Comparator.comparing(android.speech.tts.Voice::getName));return result;
+    }
+    private void testVoice(){
+        if(!ttsReady||tts==null){new AlertDialog.Builder(this).setTitle("Голос не готов").setMessage(voiceEngineStatus.getText()).setPositiveButton("OK",null).show();return;}
+        stopWake();voiceInfo("Проверка · "+activeVoice());
+        if(tts.speak("Привет! Я твоя Веста. Ну что, куда сегодня поедем?",TextToSpeech.QUEUE_FLUSH,null,"vesta-voice-test")!=TextToSpeech.SUCCESS)voiceInfo("Не удалось начать синтез · "+activeVoice());
+    }
+    private void showVoiceSettings(){
+        LinearLayout panel=new LinearLayout(this);panel.setOrientation(LinearLayout.VERTICAL);panel.setPadding(dp(18),dp(8),dp(18),dp(8));
+        android.widget.RadioGroup engines=new android.widget.RadioGroup(this);
+        android.widget.RadioButton silero=new android.widget.RadioButton(this),system=new android.widget.RadioButton(this);
+        silero.setId(View.generateViewId());system.setId(View.generateViewId());silero.setText("RuVoice / Silero");system.setText("Системный TTS (резервный)");engines.addView(silero);engines.addView(system);engines.check(voicePrefs().getBoolean("ruvoice",true)?silero.getId():system.getId());panel.addView(engines);
+        label(panel,"Смена движка: сохрани, затем открой настройки снова для выбора голоса.",12,MUTED);
+        java.util.List<android.speech.tts.Voice> voices=ttsReady?russianVoices():new ArrayList<>();
+        ArrayList<String> names=new ArrayList<>();names.add("По умолчанию в движке");for(android.speech.tts.Voice v:voices)names.add(v.getName());
+        android.widget.Spinner picker=new android.widget.Spinner(this);android.widget.ArrayAdapter<String> adapter=new android.widget.ArrayAdapter<>(this,android.R.layout.simple_spinner_dropdown_item,names);picker.setAdapter(adapter);picker.setSelection(Math.max(0,names.indexOf(voicePrefs().getString("speaker",""))));panel.addView(picker);
+        label(panel,"Скорость речи · 0,7–1,3",13,MUTED);android.widget.SeekBar rate=new android.widget.SeekBar(this);rate.setMax(12);rate.setProgress(Math.round((voicePrefs().getFloat("rate",.95f)-.7f)*20));panel.addView(rate);
+        label(panel,"Высота голоса · 0,8–1,2",13,MUTED);android.widget.SeekBar pitch=new android.widget.SeekBar(this);pitch.setMax(8);pitch.setProgress(Math.round((voicePrefs().getFloat("pitch",1f)-.8f)*20));panel.addView(pitch);
+        new AlertDialog.Builder(this).setTitle("Голос Весты").setView(panel).setNegativeButton("Отмена",null).setPositiveButton("Сохранить",(d,w)->{
+            boolean ru=engines.getCheckedRadioButtonId()==silero.getId();boolean same=ru==voicePrefs().getBoolean("ruvoice",true);int index=picker.getSelectedItemPosition();
+            voicePrefs().edit().putBoolean("ruvoice",ru).putString("speaker",same&&index>0?names.get(index):"").putFloat("rate",.7f+rate.getProgress()*.05f).putFloat("pitch",.8f+pitch.getProgress()*.05f).apply();initializeVoice();
+        }).show();
     }
     private void startVoiceRecognition() {
         if(aiBusy)return;
