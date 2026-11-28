@@ -77,7 +77,7 @@ public class MainActivity extends Activity {
         LinearLayout body = new LinearLayout(this); body.setOrientation(LinearLayout.VERTICAL); body.setPadding(dp(24), dp(30), dp(24), dp(24));
         scroll.addView(body);
         label(body,"VESTA AI",29,Color.WHITE);
-        label(body,"Версия 1.2.0 · техсправочник 128 карточек · Vesta SW 21129",12,0xff8090a4);
+        label(body,"Версия 1.2.2 · техсправочник 128 карточек · Vesta SW 21129",12,0xff8090a4);
         label(body,"Я — LADA Vesta SW · ВАЗ-21129 · AMT · LPG STAG-200",13,0xffaab4c4);
         Button carButton = button(body,"🚗 Обо мне и моя техническая библиотека",false);
         carButton.setOnClickListener(v -> showCarProfile());
@@ -482,7 +482,7 @@ public class MainActivity extends Activity {
         GigaChatClient current=giga;
         String state=current==null?"Не подключено":current.model()+" · токенов по ответам за сеанс: "+current.used()+(current.exhausted()?" · лимит исчерпан":"");
         AlertDialog dialog=new AlertDialog.Builder(this).setTitle("GigaChat · "+state)
-        .setMessage("Ключ хранится в памяти. Проверка отправит один короткий запрос без текущей телеметрии. Используй только личный Freemium. Для TLS нужны официальные сертификаты Минцифры.")
+        .setMessage("Ключ хранится в памяти. Проверка отправит один короткий запрос без текущей телеметрии. Используй только личный Freemium. Корневой сертификат GigaChat включается при сборке APK.")
         .setView(form).setNegativeButton("Отмена",null).setNeutralButton("Отключить",(d,w)->{giga=null;gatewayUrl="";gatewayToken="";conversation.clear();gigaStatus.setText("GigaChat: отключён");})
         .setPositiveButton("Подключить и проверить",null).create();
         dialog.show();
@@ -513,7 +513,22 @@ public class MainActivity extends Activity {
             if(code==429)return "Сервис занят. Попробуй позже.";
             return "Ошибка API HTTP "+code;
         }
-        if(ex instanceof javax.net.ssl.SSLException)return "Ошибка TLS. Установи официальные сертификаты Минцифры; проверка сертификатов обязательна.";
+        if(ex instanceof javax.net.ssl.SSLException){
+            StringBuilder detail=new StringBuilder("TLS 1.2.2: ");
+            Throwable cause=ex;
+            for(int i=0;cause!=null && i<6;i++,cause=cause.getCause()){
+                if(i>0)detail.append("\nПричина: ");
+                detail.append(cause.getClass().getSimpleName());
+                String msg=cause.getMessage();
+                if(msg!=null){
+                    msg=msg.replaceAll("(?i)(Basic|Bearer)\\s+[^\\s]+","$1 [скрыто]").replaceAll("[A-Za-z0-9+/=_-]{40,}","[скрыто]");
+                    detail.append(": ").append(msg.substring(0,Math.min(240,msg.length())));
+                }
+                if(cause.getCause()==cause)break;
+            }
+            detail.append("\nПроверка сертификатов включена.");
+            return detail.toString();
+        }
         if(ex instanceof java.net.UnknownHostException)return "DNS: сервер не найден. Проверь интернет и DNS.";
         if(ex instanceof java.net.SocketTimeoutException)return "Тайм-аут сети. Проверь доступ к API и порту 9443.";
         if(ex instanceof java.net.ConnectException)return "Не удалось открыть соединение. Проверь сеть и порт 9443.";
