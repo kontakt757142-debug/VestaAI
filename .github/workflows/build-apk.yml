@@ -39,7 +39,17 @@ jobs:
         run: bash tests/run-tests.sh
       - name: Test GigaChat mocked transport
         run: |
-          curl --fail --silent --show-error --location https://repo.maven.apache.org/maven2/org/json/json/20240303/json-20240303.jar -o /tmp/vesta-json.jar
+          set -euo pipefail
+          JAR=/tmp/vesta-json.jar
+          ARTIFACT=org/json/json/20240303/json-20240303.jar
+          for BASE in https://repo.maven.apache.org/maven2 https://repo1.maven.org/maven2; do
+            rm -f "$JAR"
+            if curl --fail --silent --show-error --location --proto '=https' --proto-redir '=https' --connect-timeout 15 --max-time 60 --retry 4 --retry-delay 5 --retry-max-time 180 "$BASE/$ARTIFACT" -o "$JAR" && jar tf "$JAR" | grep -Fx 'org/json/JSONObject.class'; then
+              break
+            fi
+            rm -f "$JAR"
+          done
+          test -s "$JAR" || { echo '::error::Unable to download org.json from Maven Central'; exit 1; }
           bash tests/run-gigachat-tests.sh /tmp/vesta-json.jar
       - name: Prepare verified GigaChat CA chain
         shell: bash
