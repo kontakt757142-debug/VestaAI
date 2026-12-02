@@ -1,4 +1,3 @@
-# 1.6.1
-PASS: 9 dialogue assertions; memory archive; CAN parser/whitelist/restore; 4 gateway checks; 5 RoadState checks.
-Image rendering: uniform center-crop scale for original and moving car, proportional repeating landscape. Runtime rendering not tested.
-Voice: 1.5 and 1.6 initialization code identical; added explicit reconnect and surfaced initialization/synthesis failures. Actual audio recovery not confirmed. Android compilation/device tests pending.
+# 1.7.0 — actual local checks
+Executed `bash tests/run-tests.sh` successfully: 9 dialogue assertions, memory archive, 4 gateway checks, 5 RoadState checks, CAN parser/whitelist/restore (including multi-frame reassembly, bad sequence, incomplete frame, DTC format, OBD pending/permanent, BCM candidate decoding, status flags, profile addresses, forbidden commands).
+Android SDK and Gradle unavailable locally. Full APK compile and real vehicle transport not tested. No live GigaChat test performed. Existing GigaChat, TLS configuration, TTS initialization, vehicle rendering and database retained; MainActivity changed only for diagnostic UI, reporting, version and cloud report filtering. CAN responses requiring different framing, diagnostic sessions, physical buses or incompatible adapter may remain unreadable. Buffer limits and timeouts may interrupt scan; do not infer missing modules.

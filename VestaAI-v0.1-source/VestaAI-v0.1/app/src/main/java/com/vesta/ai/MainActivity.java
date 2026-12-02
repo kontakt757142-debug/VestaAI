@@ -130,15 +130,17 @@ public class MainActivity extends Activity {
         readCodes.setEnabled(false);
         readCodes.setOnClickListener(v -> requestEngineCodes());
         canSummary=label(card(body),"CAN: отчёт ещё не получен",14,MUTED);
-        Button scan=button(body,"Поиск блоков CAN (только чтение)",true);
+        Button scan=button(body,"Профильная диагностика CAN",true);
         scan.setOnClickListener(v -> {
             if(!running||link==null){new AlertDialog.Builder(this).setMessage("Сначала подключи ELM327.").setPositiveButton("OK",null).show();return;}
-            new AlertDialog.Builder(this).setTitle("Поиск блоков CAN").setMessage("Только на стоящем автомобиле, двигатель выключен, зажигание включено, стояночный тормоз затянут. Поиск по ограниченному списку адресов; отсутствие ответа не означает отсутствие блока. Не запускай другие диагностические приложения.").setNegativeButton("Отмена",null).setPositiveButton("Автомобиль стоит, начать",(d,w)->{scanRequested.set(true);}).show();
+            new AlertDialog.Builder(this).setTitle("Поиск блоков CAN").setMessage("Только на стоящем автомобиле, двигатель выключен, зажигание включено, стояночный тормоз затянут. Проверка профильных адресов и DTC; может занять несколько минут; отсутствие ответа не означает отсутствие блока. Не запускай другие диагностические приложения.").setNegativeButton("Отмена",null).setPositiveButton("Автомобиль стоит, начать",(d,w)->{scanRequested.set(true);}).show();
         });
-        Button scanLast=button(body,"Последний отчёт поиска блоков",false);
+        Button scanLast=button(body,"Последний отчёт диагностики",false);
         scanLast.setOnClickListener(v->new AlertDialog.Builder(this).setTitle("CAN отчёт").setMessage(scanReport.isEmpty()?"Поиск ещё не выполнялся":scanReport).setPositiveButton("OK",null).show());
+        Button shareScan=button(body,"Поделиться отчётом CAN",false);
+        shareScan.setOnClickListener(v->{if(scanReport.isEmpty()){new AlertDialog.Builder(this).setMessage("Сначала выполни диагностику.").setPositiveButton("OK",null).show();return;}new AlertDialog.Builder(this).setMessage("Отчёт содержит исходные ответы ЭБУ. Проверь их перед отправкой.").setNegativeButton("Отмена",null).setPositiveButton("Поделиться",(d,w)->{android.content.Intent send=new android.content.Intent(android.content.Intent.ACTION_SEND);send.setType("text/plain");send.putExtra(android.content.Intent.EXTRA_TEXT,scanReport);startActivity(android.content.Intent.createChooser(send,"Отчёт CAN"));}).show();});
         Button analyze=button(body,"Обсудить последний CAN отчёт с ИИ",false);
-        analyze.setOnClickListener(v->{if(scanReport.isEmpty()){new AlertDialog.Builder(this).setMessage("Сначала выполни поиск CAN.").setPositiveButton("OK",null).show();return;}new AlertDialog.Builder(this).setMessage("Отправить последний экспериментальный отчёт CAN в облако? Имена блоков не подтверждены.").setNegativeButton("Нет",null).setPositiveButton("Отправить",(di,w)->{shareCan=true;showPage(1);askCloud("Объясни последний отчёт CAN и ограничения диагностики");}).show();});
+        analyze.setOnClickListener(v->{if(scanReport.isEmpty()){new AlertDialog.Builder(this).setMessage("Сначала выполни поиск CAN.").setPositiveButton("OK",null).show();return;}new AlertDialog.Builder(this).setMessage("Отправить последний отчёт CAN в облако? Имена блоков не подтверждены.").setNegativeButton("Нет",null).setPositiveButton("Отправить",(di,w)->{shareCan=true;showPage(1);askCloud("Объясни последний отчёт CAN и ограничения диагностики");}).show();});
         codeHistory = button(body,"История ответов DTC",false);
         codeHistory.setOnClickListener(v -> showCodeHistory());
         label(body,"Mode 03: сохранённые ошибки только двигателя. Пустой/неоднозначный ответ не считается отсутствием ошибок. Ничего не стираем.",12,0xffaab4c4);
@@ -225,7 +227,7 @@ public class MainActivity extends Activity {
         LinearLayout root=new LinearLayout(this);root.setOrientation(LinearLayout.VERTICAL);root.setBackgroundColor(BG);
         LinearLayout head=row(root);head.setGravity(Gravity.CENTER_VERTICAL);head.setPadding(dp(16),dp(10),dp(12),dp(4));
         LinearLayout brand=new LinearLayout(this);brand.setOrientation(LinearLayout.VERTICAL);head.addView(brand,new LinearLayout.LayoutParams(0,-2,1));
-        TextView logo=label(brand,"V  Vesta AI",27,Color.WHITE);logo.setTypeface(null,android.graphics.Typeface.BOLD);pageTitle=label(brand,"LADA Vesta SW · 1.6.1",12,MUTED);
+        TextView logo=label(brand,"V  Vesta AI",27,Color.WHITE);logo.setTypeface(null,android.graphics.Typeface.BOLD);pageTitle=label(brand,"LADA Vesta SW · 1.7.0",12,MUTED);
         TextView gear=new TextView(this);gear.setText("⚙");gear.setTextColor(ACCENT);gear.setTextSize(27);gear.setGravity(Gravity.CENTER);gear.setContentDescription("Настройки");gear.setBackground(surface(PANEL,BG,0xff345267,16));head.addView(gear,new LinearLayout.LayoutParams(dp(52),dp(52)));gear.setOnClickListener(v->showPage(5));
         LinearLayout chips=row(root);chips.setPadding(dp(12),0,dp(12),dp(5));cloudChip=chip(chips,"GigaChat · офлайн",()->showPage(5));elmChip=chip(chips,"ELM327 · нет связи",()->showPage(5));
         alertBanner=label(root,"",14,0xffffc784);alertBanner.setPadding(dp(14),dp(4),dp(14),dp(4));alertBanner.setVisibility(View.GONE);
@@ -236,7 +238,7 @@ public class MainActivity extends Activity {
         setContentView(root);
     }
     private TextView chip(LinearLayout r,String title,Runnable action){TextView t=new TextView(this);t.setText(title);t.setTextColor(MUTED);t.setTextSize(12);t.setGravity(Gravity.CENTER);t.setPadding(dp(4),dp(4),dp(4),dp(4));t.setBackground(surface(PANEL,BG,0xff345267,18));r.addView(t,weighted(dp(48)));t.setOnClickListener(v->action.run());t.setFocusable(true);return t;}
-    private void showPage(int index){currentPage=index;String[] titles={"LADA Vesta SW · 1.6.1","Голосовой помощник","Диагностика","Телеметрия","Обслуживание","Настройки · 1.6.1"};pageTitle.setText(titles[index]);for(int i=0;i<screens.length;i++)screens[i].setVisibility(i==index?View.VISIBLE:View.GONE);for(int i=0;i<tabs.length;i++){tabs[i].setTextColor(i==index?ACCENT:MUTED);tabs[i].setCompoundDrawableTintList(android.content.res.ColorStateList.valueOf(i==index?ACCENT:MUTED));tabs[i].setBackground(i==index?surface(0xff254857,0xff193141,0xff427d8a,14):null);tabs[i].setSelected(i==index);}if(index==4)refreshService();}
+    private void showPage(int index){currentPage=index;String[] titles={"LADA Vesta SW · 1.7.0","Голосовой помощник","Диагностика","Телеметрия","Обслуживание","Настройки · 1.7.0"};pageTitle.setText(titles[index]);for(int i=0;i<screens.length;i++)screens[i].setVisibility(i==index?View.VISIBLE:View.GONE);for(int i=0;i<tabs.length;i++){tabs[i].setTextColor(i==index?ACCENT:MUTED);tabs[i].setCompoundDrawableTintList(android.content.res.ColorStateList.valueOf(i==index?ACCENT:MUTED));tabs[i].setBackground(i==index?surface(0xff254857,0xff193141,0xff427d8a,14):null);tabs[i].setSelected(i==index);}if(index==4)refreshService();}
     @Override public void onBackPressed(){if(currentPage!=0)showPage(0);else super.onBackPressed();}
     private RoadScene roadScene;
     private volatile Double roadSpeed;
@@ -271,7 +273,7 @@ public class MainActivity extends Activity {
 
     private void refreshService(){if(servicePreview==null)return;storageWorker.execute(()->{try{String result=database.recentService(5);runOnUiThread(()->{if(!isDestroyed())servicePreview.setText(result);});}catch(Exception ex){runOnUiThread(()->servicePreview.setText("Журнал недоступен"));}});}
     private boolean live(){long now=System.currentTimeMillis();return running&&link!=null&&lastFactAt>0&&now>=lastFactAt&&now-lastFactAt<=MAX_VOICE_FACT_AGE_MS;}
-    private final Runnable dashboardTick=new Runnable(){public void run(){if(isDestroyed()||isFinishing())return;boolean fresh=live();String cs=gigaStatus.getText().toString();boolean online=giga!=null&&!giga.exhausted()&&!cs.contains("не выполнен")&&!cs.contains("Ошибка");cloudChip.setText(online?"● GigaChat · готов":"○ GigaChat · настройки");cloudChip.setTextColor(online?0xff8ceac6:MUTED);elmChip.setText(fresh?"● ELM327 · данные":running?"○ ELM327 · ожидание":"○ ELM327 · офлайн");elmChip.setTextColor(fresh?0xff8ceac6:MUTED);if(hotWarned&&alerts){alertBanner.setText(fresh?"Высокая температура ОЖ · проверь двигатель":"Предыдущее предупреждение ОЖ · нет актуальных данных");alertBanner.setVisibility(View.VISIBLE);}else alertBanner.setVisibility(View.GONE);if(fresh&&lastFactAt!=plottedAt){plottedAt=lastFactAt;rpmSamples.add(lastRpmValue);tempSamples.add(lastTempValue);if(rpmSamples.size()>60){rpmSamples.remove(0);tempSamples.remove(0);}}else if(!fresh&&!rpmSamples.isEmpty()&&(rpmSamples.get(rpmSamples.size()-1)!=null||tempSamples.get(tempSamples.size()-1)!=null)){rpmSamples.add(null);tempSamples.add(null);if(rpmSamples.size()>60){rpmSamples.remove(0);tempSamples.remove(0);}}canSummary.setText(scanReport.isEmpty()?"CAN: отчёт ещё не получен":"CAN: отчёт доступен · адреса не идентифицированы");for(View v:plots)v.invalidate();if(roadScene!=null&&currentPage==0)roadScene.invalidate();handler.postDelayed(this,1000);}};
+    private final Runnable dashboardTick=new Runnable(){public void run(){if(isDestroyed()||isFinishing())return;boolean fresh=live();String cs=gigaStatus.getText().toString();boolean online=giga!=null&&!giga.exhausted()&&!cs.contains("не выполнен")&&!cs.contains("Ошибка");cloudChip.setText(online?"● GigaChat · готов":"○ GigaChat · настройки");cloudChip.setTextColor(online?0xff8ceac6:MUTED);elmChip.setText(fresh?"● ELM327 · данные":running?"○ ELM327 · ожидание":"○ ELM327 · офлайн");elmChip.setTextColor(fresh?0xff8ceac6:MUTED);if(hotWarned&&alerts){alertBanner.setText(fresh?"Высокая температура ОЖ · проверь двигатель":"Предыдущее предупреждение ОЖ · нет актуальных данных");alertBanner.setVisibility(View.VISIBLE);}else alertBanner.setVisibility(View.GONE);if(fresh&&lastFactAt!=plottedAt){plottedAt=lastFactAt;rpmSamples.add(lastRpmValue);tempSamples.add(lastTempValue);if(rpmSamples.size()>60){rpmSamples.remove(0);tempSamples.remove(0);}}else if(!fresh&&!rpmSamples.isEmpty()&&(rpmSamples.get(rpmSamples.size()-1)!=null||tempSamples.get(tempSamples.size()-1)!=null)){rpmSamples.add(null);tempSamples.add(null);if(rpmSamples.size()>60){rpmSamples.remove(0);tempSamples.remove(0);}}canSummary.setText(scanReport.isEmpty()?"CAN: отчёт ещё не получен":"CAN: отчёт доступен · профили требуют сверки");for(View v:plots)v.invalidate();if(roadScene!=null&&currentPage==0)roadScene.invalidate();handler.postDelayed(this,1000);}};
     private class Orb extends View{
         final android.graphics.Paint p=new android.graphics.Paint(3);
         Orb(){super(MainActivity.this);plots.add(this);setImportantForAccessibility(View.IMPORTANT_FOR_ACCESSIBILITY_NO);}
@@ -352,7 +354,8 @@ public class MainActivity extends Activity {
                 while (isCurrent(token)) {
                     if (scanRequested.getAndSet(false)) {
                         clearValues();
-                        final String report=CanBlockScan.scan(c::command,()->isCurrent(token));
+                        final String report;
+                        try { report=CanBlockScan.scan(c::command,()->isCurrent(token)); } catch(Exception ex) { scanReport="Диагностика прервана: "+ex.getMessage(); throw ex; }
                         scanReport=report;
                         appendDiagnostic(report);
                         runOnUiThread(()->{if(isCurrent(token))new AlertDialog.Builder(this).setTitle("Результат поиска CAN").setMessage(report).setPositiveButton("Закрыть",null).show();});
@@ -817,7 +820,7 @@ public class MainActivity extends Activity {
         final String u=gatewayUrl, token=gatewayToken;
         final String previous=conversation.context();
         final String recalled=rememberConversation?conversation.recall(q):"";
-        final String can=includeCan?scanReport:"";
+        final String can=includeCan?scanReport.replaceAll("(?m) \\| RAW: [^\r\n]*", "").replaceAll("(?m)Положительный ответ: [0-9A-F]+", "Положительный ответ (идентификатор скрыт)"):"";
         setAiEnabled(false);
         voiceStatus.setText("Веста обдумывает вопрос…");
         aiWorker.execute(()->{
@@ -825,7 +828,7 @@ public class MainActivity extends Activity {
             try {
                 String excerpt=knowledge==null?"":knowledge.cloudExcerpt(q+" "+conversation.lastQuestion(),2400);
                 if(!recalled.isEmpty())excerpt+="\nИсторические реплики (не факты о текущем состоянии): "+recalled;
-                if(!can.isEmpty())excerpt+="\nИсторический экспериментальный CAN отчёт (не текущие данные, блоки не идентифицированы): "+can;
+                if(!can.isEmpty())excerpt+="\nИсторический профильный CAN отчёт (не текущие данные, блоки не идентифицированы): "+can;
                 answer=personal!=null?personal.ask(DialogueMemory.redact(q),contextSnapshot(),DialogueMemory.redact(excerpt),previous):DeepSeekGatewayClient.ask(u,token,DialogueMemory.redact(q),contextSnapshot(),DialogueMemory.redact(excerpt),previous);
                 success=true;
             } catch(Exception ex){answer=(personal!=null?gigaError(ex):"Облако недоступно.")+" "+answerVoice(q);}
