@@ -17,8 +17,8 @@ final class CanBlockScan {
     };
     interface Link { String command(String command,long timeout) throws Exception; }
     static boolean allowed(String cmd){
-        if(Arrays.asList("ATDPN","ATH1","ATH0","ATSH7DF","1901FF","1902FF").contains(cmd))return true;
-        for(String[] p:PROFILES){if(cmd.equals("ATSH"+p[1]))return true;for(int i=3;i<p.length;i++)if(cmd.equals(p[i]))return true;}
+        if(Arrays.asList("ATDPN","ATH1","ATH0","ATSH7DF","ATCRA","ATFCSM0","ATFCSM1","ATFCSD300000","1901FF","1902FF").contains(cmd))return true;
+        for(String[] p:PROFILES){if(cmd.equals("ATSH"+p[1])||cmd.equals("ATCRA"+p[2])||cmd.equals("ATFCSH"+p[1]))return true;for(int i=3;i<p.length;i++)if(cmd.equals(p[i]))return true;}
         return false;
     }
     private static void ok(Link c,String cmd)throws Exception{
@@ -65,7 +65,7 @@ final class CanBlockScan {
         if(p.startsWith(prefix)&&p.length()>prefix.length())return "Положительный ответ: "+p;
         return "Ответ не соответствует запросу; данные неизвестны";
     }
-    static String status(int v){String[] names={"тест провален","провален в текущем цикле","ожидающая запись","подтверждена","тест не завершён после сброса","провален после сброса","тест не завершён в текущем цикле","запрошен индикатор"};StringJoiner j=new StringJoiner(", ");for(int i=0;i<8;i++)if((v&(1<<i))!=0)j.add(names[i]);return j.length()==0?"нет установленных битов":j.toString();}
+    static String status(int v){String[] names={"тест провален","провален в текущем цикле","ожидающая запись","подтверждена","тест не завершён после сброса","провален после сброса","тест не завершён в текущем цикле","запрошен индикатор"};StringJoiner j=new StringJoiner(", ");for(int i=0;i<8;i++)if((v&(1<<i))!=0)j.add(names[i]);return j.length()==0?"нет установленных битов":((v&0x0F)==0&& (v&0x50)!=0?"нет признака текущей/подтверждённой ошибки; ":"")+j.toString();}
     static String bodySignals(String p,String cmd,String id){
         if(p==null||!id.equals("765"))return "";
         if(cmd.equals("22605C")&&p.matches("62605C[0-9A-F]{2}"))return " | Кандидат BCM: DRIVER_DOOR_OPENED="+(Integer.parseInt(p.substring(6,8),16)&1);
@@ -84,10 +84,15 @@ final class CanBlockScan {
         String protocol=c.command("ATDPN",2500).trim();if(!protocol.equals("A6")&&!protocol.equals("6"))return "Требуется CAN 11 bit 500 kbit/s (протокол 6). Ответ: "+protocol;
         StringBuilder report=new StringBuilder("Профильная диагностика (только чтение), "+new Date()+"\nНазвания — кандидаты; ревизии не подтверждены. RAW может содержать идентификаторы; перед отправкой проверь отчёт.\n");
         try{ok(c,"ATH1");for(String[] p:PROFILES){if(!active.getAsBoolean())throw new IOException("Поиск отменён");ok(c,"ATSH"+p[1]);report.append("\n").append(p[0]).append(" ").append(p[1]).append(" → ").append(p[2]).append('\n');
+            // Explicit receive address and ISO-TP flow control, as in DDT-style transport.
+            for(String setup:new String[]{"ATCRA"+p[2],"ATFCSH"+p[1],"ATFCSD300000","ATFCSM1"}){
+                String answer=c.command(setup,2500).trim();report.append(setup).append(": ").append(answer).append('\n');
+                if(!answer.equals("OK"))throw new IOException("Адаптер не подтвердил "+setup);
+            }
             for(String cmd:new String[]{"1902FF","1901FF"})report.append(cmd).append(": ").append(query(c,active,cmd,p[2])).append('\n');
             for(int i=3;i<p.length;i++)report.append(p[i]).append(": ").append(query(c,active,p[i],p[2])).append('\n');
         }}catch(Exception e){report.append("Поиск прерван: ").append(e.getMessage()).append('\n');throw new IOException(report.toString(),e);}
-        finally{if(active.getAsBoolean()){ok(c,"ATSH7DF");ok(c,"ATH0");}}
+        finally{if(active.getAsBoolean()){ok(c,"ATFCSM0");ok(c,"ATCRA");ok(c,"ATSH7DF");ok(c,"ATH0");}}
         return report.append("\nSTAG-200: не проверен; отдельный интерфейс. Неответившие блоки не считаются исправными или отсутствующими.").toString();
     }
 }

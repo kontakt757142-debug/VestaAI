@@ -14,6 +14,9 @@ public class CanBlockScanTest {
   assert CanBlockScan.describePayload("5902FF0523002F","1902FF").contains("P0523(00) status=2F");
   assert CanBlockScan.describePayload("5902FF0523","1902FF").contains("неизвестны");
   assert !CanBlockScan.allowed("1003");assert !CanBlockScan.allowed("2E605C01");assert !CanBlockScan.allowed("222E19");
+  assert cmds.contains("ATCRA760")&&cmds.contains("ATFCSH740")&&cmds.contains("ATFCSM0")&&cmds.contains("ATCRA");
+  assert !CanBlockScan.allowed("ATCRA123")&& !CanBlockScan.allowed("ATFCSH123");
+  assert CanBlockScan.status(0x50).contains("нет признака");
   assert cmds.contains("ATSH740")&&cmds.contains("ATSH74D")&&cmds.contains("2121");
   assert CanBlockScan.describePayload("47010523","07").contains("P0523");
   assert CanBlockScan.describePayload("4A00","0A").contains("нет записей");
