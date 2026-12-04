@@ -39,6 +39,7 @@ public class MainActivity extends Activity {
     private Button gigaSettings;
     private TextView gigaStatus;
     private final AtomicBoolean scanRequested=new AtomicBoolean(false);
+    private final AtomicBoolean scanExtended=new AtomicBoolean(false);
     private volatile String scanReport="";
     private volatile String gatewayUrl = "";
     private VestaKnowledgeBase knowledge;
@@ -133,7 +134,7 @@ public class MainActivity extends Activity {
         Button scan=button(body,"Профильная диагностика CAN",true);
         scan.setOnClickListener(v -> {
             if(!running||link==null){new AlertDialog.Builder(this).setMessage("Сначала подключи ELM327.").setPositiveButton("OK",null).show();return;}
-            new AlertDialog.Builder(this).setTitle("Поиск блоков CAN").setMessage("Только на стоящем автомобиле, двигатель выключен, зажигание включено, стояночный тормоз затянут. Проверка профильных адресов и DTC; может занять несколько минут; отсутствие ответа не означает отсутствие блока. Не запускай другие диагностические приложения.").setNegativeButton("Отмена",null).setPositiveButton("Автомобиль стоит, начать",(d,w)->{scanRequested.set(true);}).show();
+            new AlertDialog.Builder(this).setTitle("Поиск блоков CAN").setMessage("Только на стоянке: двигатель выключен, зажигание включено, ручник затянут. Обычный поиск — чтение. Расширенный — дополнительно временные диагностические сессии, могут загораться индикаторы. Не запускай двигатель до конца поиска. Никакого стирания, кодирования или управления. Не запускай другие сканеры.").setNegativeButton("Отмена",null).setNeutralButton("Расширенный",(d,w)->new AlertDialog.Builder(this).setTitle("Диагностические сессии").setMessage("Подтверди: автомобиль стоит, двигатель выключен, ручник затянут. Не двигайся. При ошибке отключи адаптер, выключи зажигание. Сессии SRS исключены.").setNegativeButton("Отмена",null).setPositiveButton("Подтверждаю",(dd,ww)->{scanExtended.set(true);scanRequested.set(true);}).show()).setPositiveButton("Обычный",(d,w)->{scanExtended.set(false);scanRequested.set(true);}).show();
         });
         Button scanLast=button(body,"Последний отчёт диагностики",false);
         scanLast.setOnClickListener(v->new AlertDialog.Builder(this).setTitle("CAN отчёт").setMessage(scanReport.isEmpty()?"Поиск ещё не выполнялся":scanReport).setPositiveButton("OK",null).show());
@@ -227,7 +228,7 @@ public class MainActivity extends Activity {
         LinearLayout root=new LinearLayout(this);root.setOrientation(LinearLayout.VERTICAL);root.setBackgroundColor(BG);
         LinearLayout head=row(root);head.setGravity(Gravity.CENTER_VERTICAL);head.setPadding(dp(16),dp(10),dp(12),dp(4));
         LinearLayout brand=new LinearLayout(this);brand.setOrientation(LinearLayout.VERTICAL);head.addView(brand,new LinearLayout.LayoutParams(0,-2,1));
-        TextView logo=label(brand,"V  Vesta AI",27,Color.WHITE);logo.setTypeface(null,android.graphics.Typeface.BOLD);pageTitle=label(brand,"LADA Vesta SW · 1.7.1",12,MUTED);
+        TextView logo=label(brand,"V  Vesta AI",27,Color.WHITE);logo.setTypeface(null,android.graphics.Typeface.BOLD);pageTitle=label(brand,"LADA Vesta SW · 1.7.2",12,MUTED);
         TextView gear=new TextView(this);gear.setText("⚙");gear.setTextColor(ACCENT);gear.setTextSize(27);gear.setGravity(Gravity.CENTER);gear.setContentDescription("Настройки");gear.setBackground(surface(PANEL,BG,0xff345267,16));head.addView(gear,new LinearLayout.LayoutParams(dp(52),dp(52)));gear.setOnClickListener(v->showPage(5));
         LinearLayout chips=row(root);chips.setPadding(dp(12),0,dp(12),dp(5));cloudChip=chip(chips,"GigaChat · офлайн",()->showPage(5));elmChip=chip(chips,"ELM327 · нет связи",()->showPage(5));
         alertBanner=label(root,"",14,0xffffc784);alertBanner.setPadding(dp(14),dp(4),dp(14),dp(4));alertBanner.setVisibility(View.GONE);
@@ -238,7 +239,7 @@ public class MainActivity extends Activity {
         setContentView(root);
     }
     private TextView chip(LinearLayout r,String title,Runnable action){TextView t=new TextView(this);t.setText(title);t.setTextColor(MUTED);t.setTextSize(12);t.setGravity(Gravity.CENTER);t.setPadding(dp(4),dp(4),dp(4),dp(4));t.setBackground(surface(PANEL,BG,0xff345267,18));r.addView(t,weighted(dp(48)));t.setOnClickListener(v->action.run());t.setFocusable(true);return t;}
-    private void showPage(int index){currentPage=index;String[] titles={"LADA Vesta SW · 1.7.1","Голосовой помощник","Диагностика","Телеметрия","Обслуживание","Настройки · 1.7.1"};pageTitle.setText(titles[index]);for(int i=0;i<screens.length;i++)screens[i].setVisibility(i==index?View.VISIBLE:View.GONE);for(int i=0;i<tabs.length;i++){tabs[i].setTextColor(i==index?ACCENT:MUTED);tabs[i].setCompoundDrawableTintList(android.content.res.ColorStateList.valueOf(i==index?ACCENT:MUTED));tabs[i].setBackground(i==index?surface(0xff254857,0xff193141,0xff427d8a,14):null);tabs[i].setSelected(i==index);}if(index==4)refreshService();}
+    private void showPage(int index){currentPage=index;String[] titles={"LADA Vesta SW · 1.7.2","Голосовой помощник","Диагностика","Телеметрия","Обслуживание","Настройки · 1.7.2"};pageTitle.setText(titles[index]);for(int i=0;i<screens.length;i++)screens[i].setVisibility(i==index?View.VISIBLE:View.GONE);for(int i=0;i<tabs.length;i++){tabs[i].setTextColor(i==index?ACCENT:MUTED);tabs[i].setCompoundDrawableTintList(android.content.res.ColorStateList.valueOf(i==index?ACCENT:MUTED));tabs[i].setBackground(i==index?surface(0xff254857,0xff193141,0xff427d8a,14):null);tabs[i].setSelected(i==index);}if(index==4)refreshService();}
     @Override public void onBackPressed(){if(currentPage!=0)showPage(0);else super.onBackPressed();}
     private RoadScene roadScene;
     private volatile Double roadSpeed;
@@ -326,7 +327,7 @@ public class MainActivity extends Activity {
         disconnect.setEnabled(true);
         readCodes.setEnabled(false);
         dtcRequested.set(false);
-        scanRequested.set(false);
+        scanRequested.set(false); scanExtended.set(false);
         scanReport="";
         engineSummary.setText("Состояние неизвестно · прочитайте ошибки");
         rpmSamples.clear();tempSamples.clear();plottedAt=0;
@@ -355,7 +356,15 @@ public class MainActivity extends Activity {
                     if (scanRequested.getAndSet(false)) {
                         clearValues();
                         final String report;
-                        try { report=CanBlockScan.scan(c::command,()->isCurrent(token)); } catch(Exception ex) { scanReport="Диагностика прервана: "+ex.getMessage(); throw ex; }
+                        try {
+                            boolean extended=scanExtended.getAndSet(false);
+                            if(extended){
+                                Double parkedRpm=ElmProtocol.parse(c.command("010C",3500),0x0C);
+                                Double parkedSpeed=RoadState.parseSpeed(c.command("010D",3500));
+                                if(parkedRpm==null||parkedSpeed==null||parkedRpm!=0.0||parkedSpeed!=0.0)throw new java.io.IOException("Расширенный поиск запрещён: нужны подтверждённые 0 об/мин и 0 км/ч. Используй обычный поиск только на стоянке.");
+                            }
+                            report=CanBlockScan.scan(c::command,()->isCurrent(token),extended);
+                        } catch(Exception ex) { scanReport="Диагностика прервана: "+ex.getMessage(); final String partial=scanReport;runOnUiThread(()->{if(generation.get()==token&&!isFinishing())new AlertDialog.Builder(this).setTitle("Поиск прерван").setMessage(partial).setPositiveButton("Закрыть",null).show();});throw ex; }
                         scanReport=report;
                         appendDiagnostic(report);
                         runOnUiThread(()->{if(isCurrent(token))new AlertDialog.Builder(this).setTitle("Результат поиска CAN").setMessage(report).setPositiveButton("Закрыть",null).show();});
@@ -438,7 +447,7 @@ public class MainActivity extends Activity {
         if (content.isEmpty()) content="Журнал пуст";
         Intent intent=new Intent(Intent.ACTION_SEND);
         intent.setType("text/plain");
-        intent.putExtra(Intent.EXTRA_SUBJECT,"Vesta AI 0.2.2 — диагностика подключения");
+        intent.putExtra(Intent.EXTRA_SUBJECT,"Vesta AI 1.7.2 — диагностика подключения");
         intent.putExtra(Intent.EXTRA_TEXT,content);
         startActivity(Intent.createChooser(intent,"Поделиться журналом"));
     }
@@ -451,7 +460,7 @@ public class MainActivity extends Activity {
         generation.incrementAndGet();
         running=false;
         dtcRequested.set(false);
-        scanRequested.set(false);
+        scanRequested.set(false); scanExtended.set(false);
         ElmConnection c=link;
         if(c!=null)c.close();
         clearValues(); updateStatus("● Не подключено",0xffffb86b);

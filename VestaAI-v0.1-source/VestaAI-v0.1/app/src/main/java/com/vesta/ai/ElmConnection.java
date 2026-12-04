@@ -13,6 +13,7 @@ public final class ElmConnection {
     public static final UUID SPP = UUID.fromString("00001101-0000-1000-8000-00805F9B34FB");
     private volatile BluetoothSocket socket;
     private volatile boolean closed = false;
+    private boolean rawCan=false;
     private InputStream input;
     private OutputStream output;
     public interface Listener { void onEvent(String message); }
@@ -22,6 +23,7 @@ public final class ElmConnection {
 
     public void connect(BluetoothDevice device) throws Exception {
         closed = false;
+        rawCan=false;
         BluetoothSocket s = device.createRfcommSocketToServiceRecord(SPP);
         socket = s;
         emit("RFCOMM: открываем сокет");
@@ -43,8 +45,11 @@ public final class ElmConnection {
     public synchronized String command(String cmd, long timeoutMs) throws Exception {
         if (closed || socket == null || !socket.isConnected() || input == null || output == null) throw new java.io.IOException("Нет соединения");
         // Never take untrusted text/AI output as a diagnostic command.
-        if (!(cmd.equals("ATZ") || cmd.equals("ATE0") || cmd.equals("ATL0") || cmd.equals("ATS0") || cmd.equals("ATH0") || cmd.equals("ATSP0") || cmd.equals("010C") || cmd.equals("0105") || cmd.equals("010D") || cmd.equals("03") || CanBlockScan.allowed(cmd)))
-            throw new IllegalArgumentException("Команда не разрешена");
+        boolean allowed;
+        if(cmd.startsWith("AT"))allowed=cmd.equals("ATZ")||cmd.equals("ATE0")||cmd.equals("ATL0")||cmd.equals("ATS0")||cmd.equals("ATSP0")||CanBlockScan.allowed(cmd);
+        else if(rawCan)allowed=CanBlockScan.allowedRaw(cmd);
+        else allowed=cmd.equals("010C")||cmd.equals("0105")||cmd.equals("010D")||cmd.equals("03")||CanBlockScan.readCommand(cmd);
+        if(!allowed)throw new IllegalArgumentException("Команда не разрешена в текущем режиме");
         emit("Запрос: "+cmd);
         while (input.available() > 0) input.read();
         output.write((cmd + "\r").getBytes(StandardCharsets.US_ASCII)); output.flush();
@@ -59,6 +64,8 @@ public final class ElmConnection {
                     if (b < 0) throw new java.io.IOException("Поток закрыт");
                     if (b == '>') {
                         String result=response.toString("US-ASCII").toUpperCase(java.util.Locale.US);
+                        if(result.trim().equals("OK")){if(cmd.equals("ATCAF0"))rawCan=true;else if(cmd.equals("ATCAF1"))rawCan=false;}
+                        if(cmd.equals("ATZ"))rawCan=false;
                         String brief=result.replace('\r',' ').replace('\n',' ').trim();
                         emit("Ответ "+cmd+": "+(brief.length()>100?brief.substring(0,100):brief));
                         return result;

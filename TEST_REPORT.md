@@ -1,6 +1,9 @@
-## 1.7.1
-Локально выполнен tests/run-tests.sh: PASS dialogue, memory, CAN, gateway, RoadState. Компиляция Android, GigaChat mock и физический ELM327 не проверены в этом обновлении. Настройка адресного фильтра и flow control — гипотеза, не подтверждённая автомобилем.
+# 1.7.2 — фактически выполненные проверки
+- `bash tests/run-tests.sh` — PASS: 9 dialogue assertions; memory archive; CAN scan parser, profile reads, raw whitelist, sessions, measurements and restore; 4 gateway checks; RoadState 5 OK.
+- CAN: реальные многострочные кадры AMT из отчёта владельца, P0523 status 27/2F, статус 50, ISO-TP с неверным порядком/обрывом, NRC78 + финал, отказ от неоднозначных дублей, проверка масок PID и формул, штатный/ручной режим, запрет raw-команд записи и программирования, тест расширенного режима и остановки при неопределённом закрытии сессии.
+- JDK compiler API parse only: 18 Java-файлов без синтаксических ошибок. Это НЕ компиляция Android, не проверка типов Android SDK.
+- GigaChat, TLS, RuVoice, изображения, SQLite и ядро диалога не изменены (сравнение файлов с 1.7.1). MainActivity изменён для нового диалога выбора диагностики, проверки парковочных показаний, отображения ошибки и версии. ElmConnection изменён для контроля режима CAF0/CAF1.
+- Проверка XML, YAML, shell, ZIP и состава файлов выполнена при упаковке.
 
-# 1.7.0 — actual local checks
-Executed `bash tests/run-tests.sh` successfully: 9 dialogue assertions, memory archive, 4 gateway checks, 5 RoadState checks, CAN parser/whitelist/restore (including multi-frame reassembly, bad sequence, incomplete frame, DTC format, OBD pending/permanent, BCM candidate decoding, status flags, profile addresses, forbidden commands).
-Android SDK and Gradle unavailable locally. Full APK compile and real vehicle transport not tested. No live GigaChat test performed. Existing GigaChat, TLS configuration, TTS initialization, vehicle rendering and database retained; MainActivity changed only for diagnostic UI, reporting, version and cloud report filtering. CAN responses requiring different framing, diagnostic sessions, physical buses or incompatible adapter may remain unreadable. Buffer limits and timeouts may interrupt scan; do not infer missing modules.
+## Не проверено
+Android SDK/Gradle отсутствуют локально. Полная компиляция и отдельный mock GigaChat с внешним org.json jar должны пройти в GitHub Actions (тесты сохранены). Нет тестов реального Bluetooth/ELM327, реальных сессий на машине, фактического чтения периферии, UI на телефоне. Доступ ко всем блокам не гарантирован. Пассивный CAN ATMA, полная заводская база норм, синхронизация света/дверей и диагностика STAG-200 не реализованы. Не заявляется исправление физической связи до проверки владельцем.

@@ -6,8 +6,8 @@ android {
         applicationId 'com.vesta.ai'
         minSdk 26
         targetSdk 32
-        versionCode 25
-        versionName '1.7.1'
+        versionCode 26
+        versionName '1.7.2'
     }
     compileOptions { sourceCompatibility JavaVersion.VERSION_17; targetCompatibility JavaVersion.VERSION_17 }
 }
