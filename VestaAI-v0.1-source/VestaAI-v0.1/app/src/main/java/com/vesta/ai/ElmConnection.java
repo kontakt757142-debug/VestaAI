@@ -2,10 +2,8 @@ package com.vesta.ai;
 
 import android.bluetooth.BluetoothDevice;
 import android.bluetooth.BluetoothSocket;
-import java.io.ByteArrayOutputStream;
 import java.io.InputStream;
 import java.io.OutputStream;
-import java.nio.charset.StandardCharsets;
 import java.util.UUID;
 
 /** Read-only ELM327 Bluetooth Classic RFCOMM SPP transport. One request at a time. */
@@ -16,6 +14,7 @@ public final class ElmConnection {
     private boolean rawCan=false;
     private InputStream input;
     private OutputStream output;
+    private ElmWire wire;
     public interface Listener { void onEvent(String message); }
     private volatile Listener listener;
     public void setListener(Listener listener) { this.listener=listener; }
@@ -31,6 +30,10 @@ public final class ElmConnection {
         emit("RFCOMM: Bluetooth-сокет открыт");
         if (closed) throw new java.io.IOException("Отменено");
         input = s.getInputStream(); output = s.getOutputStream();
+        wire = new ElmWire(input, output, new ElmWire.Clock() {
+            public long now(){return android.os.SystemClock.elapsedRealtime();}
+            public void sleep(long ms)throws InterruptedException{Thread.sleep(ms);}
+        }, () -> !closed);
         emit("ELM: инициализация адаптера");
         command("ATZ", 4500);
         Thread.sleep(250); // некоторые клоны ещё восстанавливаются после сброса
@@ -51,32 +54,20 @@ public final class ElmConnection {
         else allowed=cmd.equals("010C")||cmd.equals("0105")||cmd.equals("010D")||cmd.equals("03")||CanBlockScan.readCommand(cmd);
         if(!allowed)throw new IllegalArgumentException("Команда не разрешена в текущем режиме");
         emit("Запрос: "+cmd);
-        while (input.available() > 0) input.read();
-        output.write((cmd + "\r").getBytes(StandardCharsets.US_ASCII)); output.flush();
-        ByteArrayOutputStream response = new ByteArrayOutputStream();
-        long deadline = android.os.SystemClock.elapsedRealtime() + timeoutMs;
-        while (android.os.SystemClock.elapsedRealtime() < deadline) {
-            if (closed) throw new java.io.IOException("Соединение закрыто");
-            int n = input.available();
-            if (n > 0) {
-                for (int i = 0; i < Math.min(n, 512); i++) {
-                    int b = input.read();
-                    if (b < 0) throw new java.io.IOException("Поток закрыт");
-                    if (b == '>') {
-                        String result=response.toString("US-ASCII").toUpperCase(java.util.Locale.US);
-                        if(result.trim().equals("OK")){if(cmd.equals("ATCAF0"))rawCan=true;else if(cmd.equals("ATCAF1"))rawCan=false;}
-                        if(cmd.equals("ATZ"))rawCan=false;
-                        String brief=result.replace('\r',' ').replace('\n',' ').trim();
-                        emit("Ответ "+cmd+": "+(brief.length()>100?brief.substring(0,100):brief));
-                        return result;
-                    }
-                    if (response.size() < 2048) response.write(b); else throw new java.io.IOException("Слишком длинный ответ ELM");
-                }
-            } else Thread.sleep(25);
+        try {
+            String result=wire.exchange(cmd,timeoutMs);
+            if(result.trim().equals("OK")){if(cmd.equals("ATCAF0"))rawCan=true;else if(cmd.equals("ATCAF1"))rawCan=false;}
+            if(cmd.equals("ATZ"))rawCan=false;
+            String brief=result.replace('\r',' ').replace('\n',' ').trim();
+            emit("Ответ "+cmd+": "+(brief.length()>100?brief.substring(0,100):brief));
+            return result;
+        } catch(Exception e){
+            emit("Ошибка транспорта "+cmd+": "+e.getMessage());
+            close(); // no additional diagnostic commands on a desynchronized wire
+            throw e;
         }
-        emit("Тайм-аут команды: "+cmd);
-        throw new java.io.IOException("Тайм-аут ответа ELM327: " + cmd);
     }
+
     public void close() {
         closed = true;
         BluetoothSocket s = socket; socket = null;

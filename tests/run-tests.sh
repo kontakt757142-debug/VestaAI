@@ -12,3 +12,5 @@ node tests/test_gateway.mjs
 
 javac -d "$out" "$p/RoadState.java" tests/RoadStateTest.java
 java -ea -cp "$out" RoadStateTest
+javac -d "$out" "$p/ElmWire.java" tests/ElmWireTest.java
+java -ea -cp "$out" com.vesta.ai.ElmWireTest

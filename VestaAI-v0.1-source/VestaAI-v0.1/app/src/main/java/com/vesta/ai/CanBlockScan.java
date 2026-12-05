@@ -204,13 +204,13 @@ final class CanBlockScan {
     static String scan(Link c,BooleanSupplier active)throws Exception{return scan(c,active,false);}
     static String scan(Link c,BooleanSupplier active,boolean extended)throws Exception{
         String protocol=c.command("ATDPN",2500).trim();if(!protocol.equals("A6")&&!protocol.equals("6"))return "Требуется CAN 11 bit 500 kbit/s (протокол 6). Ответ: "+protocol;
-        StringBuilder report=new StringBuilder("Vesta AI 1.7.2 — профильная диагностика, "+new Date()+"\nРежим: "+(extended?"чтение + временные диагностические сессии по подтверждённым профилям":"только чтение в стандартной сессии")+"\nИмена/расшифровки — кандидаты, не подтверждение комплектации. RAW может содержать идентификаторы.\n");
+        StringBuilder report=new StringBuilder("Vesta AI 1.7.3 — профильная диагностика, "+new Date()+"\nРежим: "+(extended?"чтение + временные диагностические сессии по подтверждённым профилям":"только чтение в стандартной сессии")+"\nИмена/расшифровки — кандидаты, не подтверждение комплектации. RAW может содержать идентификаторы.\n");
         Exception failure=null; Set<String> accepted=new HashSet<>();
         try{
             for(String cmd:new String[]{"ATI","ATDP","ATRV"})report.append(cmd).append(": ").append(c.command(cmd,2500).trim()).append('\n');
-            ok(c,"ATSP6");
+            report.append("Протокол CAN 6 уже выбран: повторный выбор и изменение адаптивного тайминга не выполняются.\n");
             for(String cmd:new String[]{"ATH1","ATCAF1"})ok(c,cmd);
-            for(String cmd:new String[]{"ATD0","ATCFC1","ATAL","ATAT0","ATSTFF"}){
+            for(String cmd:new String[]{"ATD0","ATCFC1","ATAL"}){
                 String result=c.command(cmd,2500).trim();report.append(cmd).append(": ").append(result).append('\n');
                 // No unsafe fallback if a configuration command returned ambiguous garbage.
                 if(result.equals("OK"))accepted.add(cmd);
@@ -271,7 +271,7 @@ final class CanBlockScan {
             }}
         }catch(Exception e){failure=e;report.append("Поиск прерван: ").append(e.getMessage()).append('\n');}
         finally{
-            if(active.getAsBoolean())for(String cmd:new String[]{"ATCAF1","ATFCSM0",protocol.equals("A6")?"ATSP0":"ATSP6","ATCRA","ATSH7DF","ATNL","ATST32","ATAT1","ATH0"})try{if((cmd.equals("ATNL")&&!accepted.contains("ATAL"))||(cmd.equals("ATST32")&&!accepted.contains("ATSTFF"))||(cmd.equals("ATAT1")&&!accepted.contains("ATAT0")))continue;ok(c,cmd);}catch(Exception e){report.append("Восстановление ").append(cmd).append(": ").append(e.getMessage()).append('\n');if(failure==null)failure=e;}
+            if(active.getAsBoolean())for(String cmd:new String[]{"ATCAF1","ATFCSM0","ATCRA","ATSH7DF","ATNL","ATH0"})try{if((cmd.equals("ATNL")&&!accepted.contains("ATAL")))continue;ok(c,cmd);}catch(Exception e){report.append("Восстановление ").append(cmd).append(": ").append(e.getMessage()).append('\n');if(failure==null)failure=e;}
         }
         if(failure!=null)throw new IOException(report.toString(),failure);
         return report.append("\nSTAG-200: не проверен; отдельный интерфейс. Неответившие блоки не считаются исправными или отсутствующими.").toString();

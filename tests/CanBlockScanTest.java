@@ -7,7 +7,7 @@ public class CanBlockScanTest {
   assert !CanBlockScan.allowed("14FFFFFF");assert !CanBlockScan.allowed("ATSH123");
   java.util.List<String> cmds=new java.util.ArrayList<>();
   String report=CanBlockScan.scan((cmd,t)->{cmds.add(cmd);return cmd.equals("ATDPN")?"A6":cmd.startsWith("AT")?"OK":"NO DATA";},()->true);
-  assert report.contains("STAG-200");assert cmds.get(cmds.size()-5).equals("ATSH7DF");assert cmds.get(cmds.size()-1).equals("ATH0");
+  assert report.contains("STAG-200");assert !cmds.contains("ATAT0")&&!cmds.contains("ATSP6")&&!cmds.contains("ATSTFF");assert cmds.get(cmds.size()-3).equals("ATSH7DF");assert cmds.get(cmds.size()-1).equals("ATH0");
   assert CanBlockScan.payload("765 10 0C 61 21 01 00 00 00\r765 21 00 00 00 00 00 00 00","765").equals("612101000000000000000000");
   assert CanBlockScan.payload("765 10 0C 61 21 01 00 00 00\r765 22 00 00 00 00 00 00 00","765")==null;
   assert CanBlockScan.payload("765 10 0C 61 21 01 00 00 00","765")==null;
