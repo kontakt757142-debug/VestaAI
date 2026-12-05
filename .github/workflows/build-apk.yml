@@ -37,20 +37,27 @@ jobs:
           test -x "$SDK/build-tools/35.0.0/aapt2"
       - name: Test gateway and dialogue
         run: bash tests/run-tests.sh
+      - name: Fetch JSON-java test sources from GitHub
+        uses: actions/checkout@v5
+        with:
+          repository: stleary/JSON-java
+          ref: '20240303'
+          path: .ci-json-java
+          persist-credentials: false
       - name: Test GigaChat mocked transport
+        shell: bash
         run: |
           set -euo pipefail
-          JAR=/tmp/vesta-json.jar
-          ARTIFACT=org/json/json/20240303/json-20240303.jar
-          for BASE in https://repo.maven.apache.org/maven2 https://repo1.maven.org/maven2; do
-            rm -f "$JAR"
-            if curl --fail --silent --show-error --location --proto '=https' --proto-redir '=https' --connect-timeout 15 --max-time 60 --retry 4 --retry-delay 5 --retry-max-time 180 "$BASE/$ARTIFACT" -o "$JAR" && jar tf "$JAR" | grep -Fx 'org/json/JSONObject.class'; then
-              break
-            fi
-            rm -f "$JAR"
-          done
-          test -s "$JAR" || { echo '::error::Unable to download org.json from Maven Central'; exit 1; }
-          bash tests/run-gigachat-tests.sh /tmp/vesta-json.jar
+          OUT=$(mktemp -d)
+          trap 'rm -rf "$OUT"' EXIT
+          SRC=.ci-json-java/src/main/java/org/json
+          test -f "$SRC/JSONObject.java"
+          javac -encoding UTF-8 -d "$OUT" "$SRC"/*.java
+          JAR="$OUT/vesta-json.jar"
+          jar cf "$JAR" -C "$OUT" org
+          jar tf "$JAR" > "$OUT/contents.txt"
+          grep -Fx 'org/json/JSONObject.class' "$OUT/contents.txt"
+          bash tests/run-gigachat-tests.sh "$JAR"
       - name: Prepare verified GigaChat CA chain
         shell: bash
         run: |
@@ -84,6 +91,6 @@ jobs:
       - name: Upload APK
         uses: actions/upload-artifact@v4
         with:
-          name: VestaAI-v1.7.2-debug-apk
+          name: VestaAI-v1.7.3-debug-apk
           path: VestaAI-v0.1-source/VestaAI-v0.1/app/build/outputs/apk/debug/app-debug.apk
           if-no-files-found: error
